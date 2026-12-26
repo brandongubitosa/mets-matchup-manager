@@ -1865,8 +1865,9 @@ const fetchBatterPredictionStats = async (
     const [seasonRes, playerRes, recentRes] = await Promise.all([
       lineupBatch.then((batch): { data: MLBStatsResponse } | Promise<{ data: MLBStatsResponse }> => {
         const hit = batch.get(batter.id);
-        return hit
-          ? { data: { stats: hit.stats ?? [] } }
+        // No season line in the batch: ask for this batter alone rather than assume league average.
+        return hit?.stats?.[0]?.splits?.length
+          ? { data: { stats: hit.stats } }
           : api.get<MLBStatsResponse>(`/people/${batter.id}/stats?stats=season&group=hitting`);
       }),
       lineupBatch.then((batch): { data: MLBPlayerResponse } | Promise<{ data: MLBPlayerResponse }> => {
