@@ -1,17 +1,33 @@
 import { MLB_TEAMS } from '../constants';
 import type { GamePredictionRouteParams, LiveGame } from '../types';
 
+type GameStatusFields = { abstractGameState?: string; detailedState?: string; codedGameState?: string };
+
+/** Postponed or cancelled. MLB reports these as abstractGameState "Final", so check this before "Final". */
+export function isCalledOff(status: GameStatusFields | undefined): boolean {
+  return (
+    status?.codedGameState === 'D' ||
+    status?.codedGameState === 'C' ||
+    /^(Postponed|Cancell?ed)/.test(status?.detailedState ?? '')
+  );
+}
+
+/** Played to a result, not merely off the schedule. */
+export function isStatusFinal(status: GameStatusFields | undefined): boolean {
+  return (status?.abstractGameState === 'Final' || status?.codedGameState === 'F') && !isCalledOff(status);
+}
+
 /**
  * MLB schedule `codedGameState` is more reliable than `abstractGameState` alone
  * (e.g. games can be underway while some fields still read as Preview).
  */
 export function isGameInProgress(game: LiveGame): boolean {
   const code = game.codedGameState;
-  return game.status.abstractGameState === 'Live' || code === 'I' || code === 'DI';
+  return game.status.abstractGameState === 'Live' || code === 'I';
 }
 
 export function isGameFinal(game: LiveGame): boolean {
-  return game.status.abstractGameState === 'Final' || game.codedGameState === 'F';
+  return isStatusFinal(game.status);
 }
 
 export function isScoreboardStarted(game: LiveGame): boolean {
@@ -23,7 +39,7 @@ export function liveGameSortOrder(game: LiveGame): number {
   if (isGameInProgress(game)) return 0;
   const abs = game.status.abstractGameState;
   if (abs === 'Preview' || abs === 'Pre-Game') return 2;
-  if (isGameFinal(game)) return 3;
+  if (isGameFinal(game) || isCalledOff(game.status)) return 3;
   return 1;
 }
 

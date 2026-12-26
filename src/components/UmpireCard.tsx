@@ -6,13 +6,12 @@ import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
 interface UmpireCardProps {
   stats: UmpireStats | null;
   loading?: boolean;
-  noData?: boolean;
 }
 
-const TENDENCY_CONFIG = {
-  'pitcher-friendly': { color: '#1D4ED8', bg: '#EFF6FF', label: 'Pitcher Friendly' },
-  'hitter-friendly':  { color: '#B45309', bg: '#FFFBEB', label: 'Hitter Friendly' },
-  'neutral':          { color: '#374151', bg: '#F9FAFB', label: 'Average Zone' },
+const RATING_CONFIG = {
+  accurate: { color: '#1D4ED8', bg: '#EFF6FF', label: 'Accurate', detail: 'gets more calls right than most' },
+  average:  { color: '#374151', bg: '#F9FAFB', label: 'Average', detail: 'about league average' },
+  erratic:  { color: '#B45309', bg: '#FFFBEB', label: 'Erratic', detail: 'misses more calls than most' },
 };
 
 // A simple horizontal progress bar
@@ -32,7 +31,7 @@ const barStyles = StyleSheet.create({
   fill:  { height: 5, borderRadius: 3 },
 });
 
-export const UmpireCard: React.FC<UmpireCardProps> = ({ stats, loading = false, noData = false }) => {
+export const UmpireCard: React.FC<UmpireCardProps> = ({ stats, loading = false }) => {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Home Plate Umpire</Text>
@@ -42,7 +41,7 @@ export const UmpireCard: React.FC<UmpireCardProps> = ({ stats, loading = false, 
           <ActivityIndicator size="small" color={COLORS.primary} />
           <Text style={styles.loadingText}>Looking up umpire...</Text>
         </View>
-      ) : noData || !stats ? (
+      ) : !stats ? (
         <View style={styles.centered}>
           <Text style={styles.noDataText}>
             Umpire assignment unavailable — typically posted a few hours before first pitch
@@ -80,12 +79,12 @@ export const UmpireCard: React.FC<UmpireCardProps> = ({ stats, loading = false, 
           </View>
 
           {/* Tendency badge */}
-          <View style={[styles.tendencyBanner, { backgroundColor: TENDENCY_CONFIG[stats.zoneTendency].bg }]}>
+          <View style={[styles.tendencyBanner, { backgroundColor: RATING_CONFIG[stats.accuracyRating].bg }]}>
             <View style={styles.tendencyText}>
-              <Text style={[styles.tendencyLabel, { color: TENDENCY_CONFIG[stats.zoneTendency].color }]}>
-                {TENDENCY_CONFIG[stats.zoneTendency].label}
+              <Text style={[styles.tendencyLabel, { color: RATING_CONFIG[stats.accuracyRating].color }]}>
+                {RATING_CONFIG[stats.accuracyRating].label}
               </Text>
-              <Text style={styles.tendencyDetail}>{stats.tendencyDetail}</Text>
+              <Text style={styles.tendencyDetail}>{stats.accuracyPct.toFixed(1)}% accuracy, {RATING_CONFIG[stats.accuracyRating].detail}</Text>
             </View>
           </View>
 
