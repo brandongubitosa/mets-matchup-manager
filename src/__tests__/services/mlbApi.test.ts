@@ -537,4 +537,49 @@ describe('mlbApi', () => {
       expect(team.pitcherRecentEra).toBeUndefined();
     });
   });
+
+  describe('predictGame pitching', () => {
+    const base = { gamesPlayed: 25, gamesStarted: 25, inningsPitched: '150.0' };
+    const ace = { ...base, era: '2.00', whip: '0.90', strikeOuts: 190, homeRuns: 8, baseOnBalls: 25 };
+    const weak = { ...base, era: '6.00', whip: '1.60', strikeOuts: 90, homeRuns: 28, baseOnBalls: 60 };
+    const recent = (era: string) => ({ ...base, era, inningsPitched: '20.0' });
+    type Line = typeof ace;
+
+    // Identical lineups, so only the starters differ.
+    const homeWinProb = async (home: Line, away: Line, homeRecent?: object) => {
+      __clearApiCacheForTests();
+      mockGet.mockImplementation(async (url: string) => {
+        const person = { id: 101, fullName: 'Batter' };
+        if (/^\/teams\/\d+\/roster/.test(url)) {
+          return { data: { roster: [{ person, position: { code: '7', name: 'Outfielder', type: 'Outfielder', abbreviation: 'LF' } }] } };
+        }
+        const pitcher = url.match(/^\/people\/(501|502)/)?.[1];
+        if (pitcher) {
+          const isRecent = url.includes('startDate=');
+          const stat = isRecent ? (pitcher === '501' ? homeRecent : undefined) : pitcher === '501' ? home : away;
+          const stats = [{ splits: stat ? [{ stat }] : [] }];
+          return { data: { people: [{ id: Number(pitcher), fullName: 'Pitcher', stats }], stats } };
+        }
+        return { data: {} };
+      });
+      const res = await predictGame({
+        homeTeamId: 1, homeTeamName: 'Home', awayTeamId: 2, awayTeamName: 'Away', homePitcherId: 501, awayPitcherId: 502,
+      });
+      if (!res.success) throw new Error('prediction failed');
+      expect(res.data.homeTeam.pitcherStats).not.toBeNull();
+      return res.data.homeWinProbability;
+    };
+
+    it('favors the team with the better starter', async () => {
+      const even = await homeWinProb(ace, ace);
+      expect(await homeWinProb(ace, weak)).toBeGreaterThan(even);
+      expect(await homeWinProb(weak, ace)).toBeLessThan(even);
+    });
+
+    it('favors a team whose starter has pitched well recently', async () => {
+      const season = await homeWinProb(weak, weak);
+      expect(await homeWinProb(weak, weak, recent('1.50'))).toBeGreaterThan(season);
+      expect(await homeWinProb(ace, ace, recent('9.00'))).toBeLessThan(await homeWinProb(ace, ace));
+    });
+  });
 });

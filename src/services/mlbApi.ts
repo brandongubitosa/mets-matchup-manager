@@ -2212,8 +2212,9 @@ export const predictGame = async (params: {
     const awayPitcherFactor = 1 + (rawAwayPF - 1) * parkCompression;
 
     // ── Expected run ratio → base win probability (75% of final) ────────────────
-    const homeRunExp      = homeData.offensiveScore * parkFactor * awayPitcherFactor;
-    const awayRunExp      = awayData.offensiveScore * parkFactor * homePitcherFactor;
+    // Pitcher factors are higher for better pitchers, so they divide the opposing offense.
+    const homeRunExp      = homeData.offensiveScore * parkFactor / awayPitcherFactor;
+    const awayRunExp      = awayData.offensiveScore * parkFactor / homePitcherFactor;
     const runTotal        = homeRunExp + awayRunExp;
     const runModelProb    = runTotal > 0 ? homeRunExp / runTotal : 0.5;
     const runModelProbHFA = clamp(runModelProb * 0.95 + 0.05, 0.01, 0.99); // +5% HFA
