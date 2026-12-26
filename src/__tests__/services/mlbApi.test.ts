@@ -43,6 +43,7 @@ import {
   getTodaysGame,
   getPlayerDetails,
   formatLocalDateYMD,
+  predictGame,
 } from '../../services/mlbApi';
 import { __clearApiCacheForTests } from '../../services/apiCache';
 
@@ -433,6 +434,54 @@ describe('mlbApi', () => {
       if (!result.success) {
         expect(result.error).toContain('not found');
       }
+    });
+  });
+
+  describe('predictGame requests', () => {
+    const ids = { 1: [101, 102, 103], 2: [201, 202, 203] } as Record<number, number[]>;
+    const line = { gamesPlayed: 50, atBats: 200, hits: 60, doubles: 10, triples: 1, homeRuns: 8, baseOnBalls: 20 };
+    const person = (id: number) => ({ id, fullName: `Player ${id}`, batSide: { code: 'L', description: 'Left' } });
+
+    const serve = (batchWorks: boolean) => async (url: string) => {
+      const roster = url.match(/^\/teams\/(\d+)\/roster/);
+      if (roster) {
+        return {
+          data: {
+            roster: ids[Number(roster[1])].map((id) => ({
+              person: person(id),
+              position: { code: '7', name: 'Outfielder', type: 'Outfielder', abbreviation: 'LF' },
+            })),
+          },
+        };
+      }
+      if (url.startsWith('/people?personIds=')) {
+        if (!batchWorks) throw new Error('batch unavailable');
+        const wanted = url.match(/personIds=([\d,]+)/)![1].split(',').map(Number);
+        return { data: { people: wanted.map((id) => ({ ...person(id), stats: [{ splits: [{ stat: line }] }] })) } };
+      }
+      const one = url.match(/^\/people\/(\d+)$/);
+      if (one) return { data: { people: [person(Number(one[1]))] } };
+      if (/^\/people\/\d+\/stats/.test(url)) return { data: { stats: [{ splits: [{ stat: line }] }] } };
+      if (url.startsWith('/standings')) return { data: { records: [] } };
+      return { data: {} };
+    };
+    const game = { homeTeamId: 1, homeTeamName: 'Home', awayTeamId: 2, awayTeamName: 'Away' };
+    const urls = () => mockGet.mock.calls.map((c: unknown[]) => String(c[0]));
+
+    it('loads each lineup in one request and standings once, with the same result as per-player requests', async () => {
+      mockGet.mockImplementation(serve(true));
+      const batched = await predictGame(game);
+      expect(batched.success).toBe(true);
+      expect(urls().filter((u: string) => u.startsWith('/people?personIds='))).toHaveLength(2);
+      expect(urls().filter((u: string) => /^\/people\/\d+$/.test(u))).toHaveLength(0);
+      expect(urls().filter((u: string) => u.startsWith('/standings'))).toHaveLength(1);
+
+      mockGet.mockReset();
+      __clearApiCacheForTests();
+      mockGet.mockImplementation(serve(false));
+      const fallback = await predictGame(game);
+      expect(urls().filter((u: string) => /^\/people\/\d+$/.test(u))).toHaveLength(6);
+      expect(fallback).toEqual(batched);
     });
   });
 });
