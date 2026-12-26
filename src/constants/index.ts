@@ -181,3 +181,20 @@ export const BALLPARK_INFO: Record<number, { lat: number; lng: number; name: str
   147: { lat: 40.8296, lng: -73.9262,  name: 'Yankee Stadium',         dome: false, timezone: 'America/New_York' },
   158: { lat: 43.0281, lng: -87.9712,  name: 'American Family Field',  dome: true,  timezone: 'America/Chicago' },
 };
+
+/** Batting lines at or above `good` show green, at or above `average` amber, below that red. */
+export const HITTING_TIERS = {
+  AVG: { good: 0.3, average: 0.25 },
+  OBP: { good: 0.35, average: 0.3 },
+  SLG: { good: 0.45, average: 0.35 },
+  OPS: { good: 0.8, average: 0.7 },
+} as const;
+
+export const hittingColor = (stat: keyof typeof HITTING_TIERS, value: number): string => {
+  const { good, average } = HITTING_TIERS[stat];
+  return value >= good ? COLORS.success : value >= average ? COLORS.warning : COLORS.danger;
+};
+
+export const TEAM_LIST = Object.entries(MLB_TEAMS)
+  .map(([id, team]) => ({ id: Number(id), ...team }))
+  .sort((a, b) => a.name.localeCompare(b.name));

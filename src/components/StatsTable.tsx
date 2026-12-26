@@ -1,39 +1,25 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, SPACING, FONT_SIZE, hittingColor } from '../constants';
+import { DataCard } from './DataCard';
 import { MatchupStats } from '../types';
 
 interface StatsTableProps {
   stats: MatchupStats;
-  title?: string;
+  title: string;
 }
 
-const getStatColor = (label: string, value: string | number): string | undefined => {
-  const numVal = typeof value === 'string' ? parseFloat(value) : value;
-  if (isNaN(numVal)) return undefined;
-
-  switch (label) {
-    case 'AVG':
-      if (numVal >= 0.3) return COLORS.success;
-      if (numVal >= 0.25) return COLORS.warning;
-      if (numVal > 0 && numVal < 0.2) return COLORS.danger;
-      return undefined;
-    case 'OBP':
-      if (numVal >= 0.35) return COLORS.success;
-      if (numVal >= 0.3) return COLORS.warning;
-      return undefined;
-    case 'SLG':
-      if (numVal >= 0.45) return COLORS.success;
-      if (numVal >= 0.35) return COLORS.warning;
-      return undefined;
-    case 'OPS':
-      if (numVal >= 0.8) return COLORS.success;
-      if (numVal >= 0.7) return COLORS.warning;
-      return undefined;
-    default:
-      return undefined;
-  }
-};
+const StatRow: React.FC<{ stats: Array<{ label: string; value: string | number; color?: string }> }> = ({ stats }) => (
+  <View style={styles.row}>
+    {stats.map(({ label, value, color }) => (
+      <View key={label} style={styles.cell}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.value, color ? { color } : undefined]}>{value}</Text>
+        {color && <View style={[styles.colorDot, { backgroundColor: color }]} />}
+      </View>
+    ))}
+  </View>
+);
 
 export const StatsTable: React.FC<StatsTableProps> = ({ stats, title }) => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -47,83 +33,46 @@ export const StatsTable: React.FC<StatsTableProps> = ({ stats, title }) => {
     }).start();
   }, [fadeAnim]);
 
-  const statRows = [
-    { label: 'AB', value: stats.atBats },
-    { label: 'H', value: stats.hits },
-    { label: 'AVG', value: stats.avg },
-    { label: 'HR', value: stats.homeRuns },
-    { label: 'RBI', value: stats.rbi },
-    { label: 'BB', value: stats.walks },
-    { label: 'K', value: stats.strikeouts },
-    { label: 'OBP', value: stats.obp },
-    { label: 'SLG', value: stats.slg },
-    { label: 'OPS', value: stats.ops },
-  ];
+  const rate = (label: 'AVG' | 'OBP' | 'SLG' | 'OPS', value: string) => ({
+    label,
+    value,
+    color: stats.atBats > 0 ? hittingColor(label, parseFloat(value)) : undefined,
+  });
 
   return (
-    <Animated.View style={[styles.container, { opacity: fadeAnim }]}>
-      {title && <Text style={styles.title}>{title}</Text>}
-      <View style={styles.table}>
-        <View style={styles.row}>
-          {statRows.slice(0, 5).map((stat) => {
-            const color = getStatColor(stat.label, stat.value);
-            return (
-              <View key={stat.label} style={styles.cell}>
-                <Text style={styles.label}>{stat.label}</Text>
-                <Text style={[styles.value, color ? { color } : undefined]}>
-                  {stat.value}
-                </Text>
-                {color && <View style={[styles.colorDot, { backgroundColor: color }]} />}
-              </View>
-            );
-          })}
-        </View>
+    <Animated.View style={{ opacity: fadeAnim }}>
+      <DataCard title={title}>
+        <StatRow
+          stats={[
+            { label: 'AB', value: stats.atBats },
+            { label: 'H', value: stats.hits },
+            rate('AVG', stats.avg),
+            { label: 'HR', value: stats.homeRuns },
+            { label: 'RBI', value: stats.rbi },
+          ]}
+        />
         <View style={styles.divider} />
-        <View style={styles.row}>
-          {statRows.slice(5, 10).map((stat) => {
-            const color = getStatColor(stat.label, stat.value);
-            return (
-              <View key={stat.label} style={styles.cell}>
-                <Text style={styles.label}>{stat.label}</Text>
-                <Text style={[styles.value, color ? { color } : undefined]}>
-                  {stat.value}
-                </Text>
-                {color && <View style={[styles.colorDot, { backgroundColor: color }]} />}
-              </View>
-            );
-          })}
-        </View>
-      </View>
-      {stats.gamesPlayed > 0 && (
-        <Text style={styles.games}>
-          Based on {stats.gamesPlayed} game{stats.gamesPlayed !== 1 ? 's' : ''}
-          {stats.plateAppearances != null && stats.plateAppearances > 0
-            ? ` · ${stats.plateAppearances} PA · ${stats.atBats} AB`
-            : ''}
-        </Text>
-      )}
+        <StatRow
+          stats={[
+            { label: 'BB', value: stats.walks },
+            { label: 'K', value: stats.strikeouts },
+            rate('OBP', stats.obp),
+            rate('SLG', stats.slg),
+            rate('OPS', stats.ops),
+          ]}
+        />
+        {stats.gamesPlayed > 0 && (
+          <Text style={styles.games}>
+            Based on {stats.gamesPlayed} game{stats.gamesPlayed !== 1 ? 's' : ''}
+            {stats.plateAppearances ? ` · ${stats.plateAppearances} PA · ${stats.atBats} AB` : ''}
+          </Text>
+        )}
+      </DataCard>
     </Animated.View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: COLORS.white,
-    padding: SPACING.md,
-    marginVertical: SPACING.sm,
-    marginHorizontal: SPACING.md,
-    borderRadius: RADIUS.lg,
-    ...SHADOW.md,
-  },
-  title: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    marginBottom: SPACING.md,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  table: {},
   row: {
     flexDirection: 'row',
     justifyContent: 'space-around',

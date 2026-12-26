@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, METS_TEAM_ID, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { divisionShort, shortDate } from '../utils/format';
 import type { SeasonBuilderScreenNavigationProp, SeasonBuilderScreenRouteProp } from '../types';
 import { useSeasonBuilder } from '../hooks/useSeasonBuilder';
 import {
@@ -14,10 +15,12 @@ import {
   removePlayer,
   restorePlayer,
   seasonData,
+  teamAbbr,
   tradeCandidates,
   type Candidate,
 } from '../services/seasonBuilder';
 import type { TeamProjection } from '../projection';
+import { seasonStyles } from './seasonStyles';
 import { MIN_THRESHOLD, TIER_STEP, type CbtSettings, type PayerStatus, type TeamPayroll } from '../services/payroll';
 
 type Props = {
@@ -35,7 +38,6 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'standings', label: 'Standings' },
 ];
 
-const abbr = (teamId: number) => seasonData.teams.find((t) => t.id === teamId)?.abbr ?? '';
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const signed = (x: number, digits = 1) => `${x >= 0 ? '+' : ''}${x.toFixed(digits)}`;
 const millions = (x: number) => `$${(x / 1e6).toFixed(Math.abs(x) < 10e6 ? 1 : 0)}M`;
@@ -45,13 +47,9 @@ const PAYER_ORDER: PayerStatus[] = ['first', 'second', 'repeat'];
 const record = (w: number) => `${Math.round(w)}–${162 - Math.round(w)}`;
 const monthName = (ym: string) =>
   new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString('en-US', { month: 'short' });
-const shortDate = (ymd: string) => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-};
 
 export const SeasonBuilderScreen: React.FC<Props> = ({ navigation, route }) => {
-  const teamId = route.params?.teamId ?? 121;
+  const teamId = route.params?.teamId ?? METS_TEAM_ID;
   const b = useSeasonBuilder(teamId);
   const [tab, setTab] = useState<Tab>('sign');
   const [query, setQuery] = useState('');
@@ -102,7 +100,6 @@ export const SeasonBuilderScreen: React.FC<Props> = ({ navigation, route }) => {
       </LinearGradient>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {/* Projection hero */}
         <View style={[styles.hero, SHADOW.md]}>
           <Text style={styles.heroEyebrow}>{teamName} projected record</Text>
           <View style={styles.heroRow}>
@@ -136,7 +133,6 @@ export const SeasonBuilderScreen: React.FC<Props> = ({ navigation, route }) => {
 
         <PayrollCard payroll={b.payroll} cbt={b.cbt} setCbt={b.setCbt} />
 
-        {/* Moves */}
         {moveList.length > 0 && (
           <View style={styles.chips}>
             {moveList.map((m) => (
@@ -164,7 +160,6 @@ export const SeasonBuilderScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         )}
 
-        {/* Tabs */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
           {TABS.map((t) => (
             <TouchableOpacity
@@ -266,7 +261,7 @@ export const SeasonBuilderScreen: React.FC<Props> = ({ navigation, route }) => {
               <View key={g.gamePk} style={styles.gameRow}>
                 <Text style={styles.gameDate}>{shortDate(g.date)}</Text>
                 <Text style={styles.gameOpp}>
-                  {g.home ? 'vs' : '@'} {abbr(g.opponentId)}
+                  {g.home ? 'vs' : '@'} {teamAbbr(g.opponentId)}
                 </Text>
                 <Text style={[styles.gameProb, { color: g.winProb >= 0.5 ? COLORS.success : COLORS.danger }]}>
                   {pct(g.winProb)}
@@ -359,8 +354,7 @@ const PayrollCard: React.FC<{
         </TouchableOpacity>
       </View>
       <Text style={styles.footnoteInline}>
-        2027 thresholds depend on the next CBA (the current one expires Dec 1, 2026); the default is the 2026 level. Free agents
-        are priced at FanGraphs' median contract estimate. Payroll via FanGraphs RosterResource.
+        Tax thresholds for {seasonData.season} depend on the next labor agreement; the default is the 2026 level. Free agents are priced at FanGraphs' median contract estimate. Payroll via FanGraphs RosterResource.
       </Text>
     </View>
   );
@@ -499,7 +493,7 @@ const Standings: React.FC<{
           <View style={styles.card} key={div}>
             <View style={styles.standHeader}>
               <Text style={[styles.cardTitle, { flex: 1 }]}>
-                {div.replace('National League', 'NL').replace('American League', 'AL')}
+                {divisionShort(div)}
               </Text>
               <Text style={styles.standCol}>W–L</Text>
               <Text style={styles.standCol}>Div</Text>
@@ -520,43 +514,18 @@ const Standings: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  center: { justifyContent: 'center', alignItems: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: SPACING.md - 2,
-    paddingHorizontal: SPACING.md,
-    gap: SPACING.sm,
-  },
-  backBtn: { paddingVertical: SPACING.xs, minWidth: 60 },
-  backBtnText: { color: COLORS.white, fontSize: FONT_SIZE.md, fontWeight: '600' },
-  headerTitle: { flex: 1, color: COLORS.white, fontSize: FONT_SIZE.lg, fontWeight: '800', textAlign: 'center' },
+const ownStyles = StyleSheet.create({
   resetBtn: { minWidth: 60, alignItems: 'flex-end' },
   resetBtnText: { color: COLORS.white, fontSize: FONT_SIZE.md, fontWeight: '600' },
-  content: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xxl },
 
-  hero: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.xs },
-  heroEyebrow: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, fontWeight: '600' },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  heroRecord: { fontSize: FONT_SIZE.hero, fontWeight: '900', color: COLORS.primary },
   deltaPill: { paddingHorizontal: SPACING.sm, paddingVertical: 2, borderRadius: RADIUS.full },
   deltaText: { fontSize: FONT_SIZE.md, fontWeight: '800' },
-  heroSub: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary },
   oddsRow: { flexDirection: 'row', marginTop: SPACING.sm, gap: SPACING.sm },
   odds: { flex: 1, backgroundColor: COLORS.background, borderRadius: RADIUS.md, padding: SPACING.sm, alignItems: 'center' },
   oddsValue: { fontSize: FONT_SIZE.base, fontWeight: '800', color: COLORS.textPrimary },
   oddsLabel: { fontSize: FONT_SIZE.xs, color: COLORS.textSecondary, fontWeight: '600', marginTop: 2 },
   simulating: { fontSize: FONT_SIZE.xs, color: COLORS.textMuted, marginTop: SPACING.xs },
-  simBtn: {
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.secondary,
-    borderRadius: RADIUS.md,
-    paddingVertical: SPACING.sm + 2,
-    alignItems: 'center',
-  },
-  simBtnText: { color: COLORS.white, fontSize: FONT_SIZE.base, fontWeight: '800' },
 
   payHeader: { flexDirection: 'row', alignItems: 'center' },
   payDelta: { fontSize: FONT_SIZE.md, fontWeight: '800' },
@@ -590,9 +559,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.lightGray,
   },
-  tabActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  tabText: { fontSize: FONT_SIZE.sm, fontWeight: '700', color: COLORS.textSecondary },
-  tabTextActive: { color: COLORS.white },
 
   search: {
     backgroundColor: COLORS.white,
@@ -611,8 +577,6 @@ const styles = StyleSheet.create({
   filterTextActive: { color: COLORS.white },
 
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.xs, ...SHADOW.sm },
-  cardTitle: { fontSize: FONT_SIZE.base, fontWeight: '800', color: COLORS.textPrimary, marginBottom: SPACING.xs },
-  note: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, lineHeight: 18 },
 
   row: {
     flexDirection: 'row',
@@ -644,12 +608,8 @@ const styles = StyleSheet.create({
   gameOpp: { flex: 1, fontSize: FONT_SIZE.sm, fontWeight: '600', color: COLORS.textPrimary },
   gameProb: { fontSize: FONT_SIZE.sm, fontWeight: '700' },
 
-  standHeader: { flexDirection: 'row', alignItems: 'center' },
-  standRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.xs + 2, paddingHorizontal: SPACING.xs, borderRadius: RADIUS.sm },
-  standRowMine: { backgroundColor: COLORS.background },
-  standTeam: { flex: 1, fontSize: FONT_SIZE.md, fontWeight: '600', color: COLORS.textPrimary },
-  standTeamMine: { fontWeight: '900', color: COLORS.primary },
   standCol: { width: 64, textAlign: 'right', fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, fontWeight: '600' },
 
-  footnote: { fontSize: FONT_SIZE.xs, color: COLORS.textMuted, lineHeight: 16 },
 });
+
+const styles = { ...seasonStyles, ...ownStyles };

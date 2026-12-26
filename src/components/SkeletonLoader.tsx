@@ -1,17 +1,17 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet, ViewStyle } from 'react-native';
+import { View, Animated, DimensionValue, StyleSheet, ViewStyle } from 'react-native';
 import { COLORS, RADIUS, SPACING } from '../constants';
 
 interface SkeletonProps {
-  width?: number | string;
-  height?: number;
+  width: DimensionValue;
+  height: number;
   borderRadius?: number;
   style?: ViewStyle;
 }
 
 const SkeletonBlock: React.FC<SkeletonProps> = ({
-  width = '100%',
-  height = 20,
+  width,
+  height,
   borderRadius = RADIUS.sm,
   style,
 }) => {
@@ -40,7 +40,7 @@ const SkeletonBlock: React.FC<SkeletonProps> = ({
     <Animated.View
       style={[
         {
-          width: width as number,
+          width,
           height,
           borderRadius,
           backgroundColor: COLORS.lightGray,
@@ -52,7 +52,7 @@ const SkeletonBlock: React.FC<SkeletonProps> = ({
   );
 };
 
-export const SkeletonPlayerCard: React.FC = () => {
+const SkeletonPlayerCard: React.FC = () => {
   return (
     <View style={styles.playerCard}>
       <SkeletonBlock width={50} height={50} borderRadius={25} />
@@ -65,7 +65,7 @@ export const SkeletonPlayerCard: React.FC = () => {
   );
 };
 
-export const SkeletonPlayerList: React.FC<{ count?: number }> = ({ count = 4 }) => {
+export const SkeletonPlayerList: React.FC<{ count: number }> = ({ count }) => {
   return (
     <View>
       {Array.from({ length: count }).map((_, i) => (
@@ -79,47 +79,40 @@ export const SkeletonStatsTable: React.FC = () => {
   return (
     <View style={styles.statsTable}>
       <SkeletonBlock width={120} height={14} style={{ marginBottom: 12 }} />
-      <View style={styles.statsRow}>
-        {Array.from({ length: 5 }).map((_, i) => (
-          <View key={i} style={styles.statsCell}>
-            <SkeletonBlock width={30} height={10} />
-            <SkeletonBlock width={36} height={20} style={{ marginTop: 4 }} />
-          </View>
-        ))}
-      </View>
-      <View style={[styles.statsRow, { marginTop: 12 }]}>
-        {Array.from({ length: 5 }).map((_, i) => (
-          <View key={i} style={styles.statsCell}>
-            <SkeletonBlock width={30} height={10} />
-            <SkeletonBlock width={36} height={20} style={{ marginTop: 4 }} />
-          </View>
-        ))}
-      </View>
+      {[0, 12].map((marginTop) => (
+        <View key={marginTop} style={[styles.statsRow, { marginTop }]}>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <View key={i} style={styles.statsCell}>
+              <SkeletonBlock width={30} height={10} />
+              <SkeletonBlock width={36} height={20} style={{ marginTop: 4 }} />
+            </View>
+          ))}
+        </View>
+      ))}
     </View>
   );
 };
 
-export const SkeletonGameCard: React.FC = () => {
-  return (
-    <View style={styles.gameCard}>
-      <View style={styles.gameCardHeader}>
-        <SkeletonBlock width={100} height={14} />
-        <SkeletonBlock width={60} height={14} />
-      </View>
-      <View style={styles.gameCardBody}>
-        <View style={{ alignItems: 'center' }}>
-          <SkeletonBlock width={50} height={50} borderRadius={25} />
-          <SkeletonBlock width={40} height={16} style={{ marginTop: 8 }} />
-        </View>
-        <SkeletonBlock width={24} height={16} />
-        <View style={{ alignItems: 'center' }}>
-          <SkeletonBlock width={50} height={50} borderRadius={25} />
-          <SkeletonBlock width={40} height={16} style={{ marginTop: 8 }} />
-        </View>
-      </View>
+const SkeletonTeam: React.FC = () => (
+  <View style={styles.statsCell}>
+    <SkeletonBlock width={50} height={50} borderRadius={25} />
+    <SkeletonBlock width={40} height={16} style={{ marginTop: 8 }} />
+  </View>
+);
+
+export const SkeletonGameCard: React.FC = () => (
+  <View style={styles.gameCard}>
+    <View style={styles.gameCardHeader}>
+      <SkeletonBlock width={100} height={14} />
+      <SkeletonBlock width={60} height={14} />
     </View>
-  );
-};
+    <View style={styles.gameCardBody}>
+      <SkeletonTeam />
+      <SkeletonBlock width={24} height={16} />
+      <SkeletonTeam />
+    </View>
+  </View>
+);
 
 const styles = StyleSheet.create({
   playerCard: {

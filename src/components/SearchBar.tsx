@@ -5,35 +5,20 @@ import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
 interface SearchBarProps {
   value: string;
   onChangeText: (text: string) => void;
-  placeholder?: string;
-  onClear?: () => void;
+  placeholder: string;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({
   value,
   onChangeText,
-  placeholder = 'Search players...',
-  onClear,
+  placeholder,
 }) => {
   const [isFocused, setIsFocused] = useState(false);
   const borderAnim = useRef(new Animated.Value(0)).current;
 
-  const handleFocus = () => {
-    setIsFocused(true);
-    Animated.timing(borderAnim, {
-      toValue: 1,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
-  };
-
-  const handleBlur = () => {
-    setIsFocused(false);
-    Animated.timing(borderAnim, {
-      toValue: 0,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
+  const setFocus = (focused: boolean) => {
+    setIsFocused(focused);
+    Animated.timing(borderAnim, { toValue: focused ? 1 : 0, duration: 200, useNativeDriver: false }).start();
   };
 
   const borderColor = borderAnim.interpolate({
@@ -59,17 +44,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           placeholderTextColor={COLORS.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setFocus(false)}
           accessibilityLabel="Search"
           accessibilityHint="Type to filter the list below"
         />
         {value.length > 0 && (
           <TouchableOpacity
-            onPress={() => {
-              onChangeText('');
-              onClear?.();
-            }}
+            onPress={() => onChangeText('')}
             style={styles.clearButton}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"

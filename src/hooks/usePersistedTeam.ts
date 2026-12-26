@@ -1,11 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
+import { METS_TEAM_ID, MLB_TEAMS } from '../constants';
 import { SelectedTeam, getSelectedTeam, saveSelectedTeam } from '../services/storage';
 
-const DEFAULT_TEAM: SelectedTeam = {
-  id: 121,
-  name: 'New York Mets',
-  abbreviation: 'NYM',
-};
+const DEFAULT_TEAM: SelectedTeam = { id: METS_TEAM_ID, ...MLB_TEAMS[METS_TEAM_ID] };
 
 interface UsePersistedTeamReturn {
   team: SelectedTeam;

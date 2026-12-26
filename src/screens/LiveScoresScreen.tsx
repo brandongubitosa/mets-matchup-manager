@@ -1,13 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-} from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
@@ -39,9 +31,6 @@ const formatLastUpdated = (date: Date): string => {
 
 const InningIndicator: React.FC<{ game: LiveGame }> = ({ game }) => {
   const isTop = game.inningHalf === 'top';
-  const inningLabel =
-    game.currentInningOrdinal ??
-    (game.currentInning != null ? `${game.currentInning}` : '');
   return (
     <View style={styles.inningContainer}>
       <View style={styles.inningArrows}>
@@ -52,7 +41,7 @@ const InningIndicator: React.FC<{ game: LiveGame }> = ({ game }) => {
           {'\u25BC'}
         </Text>
       </View>
-      <Text style={styles.inningText}>{inningLabel}</Text>
+      <Text style={styles.inningText}>{game.currentInningOrdinal ?? game.currentInning}</Text>
     </View>
   );
 };
@@ -144,18 +133,16 @@ const LiveGameCard: React.FC<{
       {isHighlighted && <View style={styles.highlightStripe} />}
 
       <View style={styles.gameCardInner}>
-        {/* Status + inning info */}
         <View style={styles.gameHeader}>
           <GameStatusBadge game={game} />
           {isLive && game.outs != null && <OutIndicator outs={game.outs} />}
         </View>
 
-        {/* Scoreboard */}
         <View style={styles.scoreboard}>
           {sides.map(({ team, abbr, score, winning, pitcher }) => (
             <View key={team.id} style={styles.teamRow}>
               <TeamLogo teamId={team.id} size={28} />
-              <Text style={[styles.teamName, winning && styles.teamNameWinning]} numberOfLines={1}>
+              <Text style={styles.teamName} numberOfLines={1}>
                 {abbr}
               </Text>
               {!hasStarted && pitcher && (
@@ -175,14 +162,12 @@ const LiveGameCard: React.FC<{
           ))}
         </View>
 
-        {/* Inning indicator for live games */}
         {isLive && game.currentInning != null && (
           <View style={styles.gameFooter}>
             <InningIndicator game={game} />
           </View>
         )}
 
-        {/* R-H-E line for finished games */}
         {isFinal && (
           <View style={styles.rheContainer}>
             <View style={styles.rheHeader}>
@@ -235,7 +220,6 @@ export const LiveScoresScreen: React.FC<LiveScoresScreenProps> = ({ navigation, 
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <LinearGradient
         colors={[COLORS.primaryDark, COLORS.primary, COLORS.primaryLight]}
         style={styles.header}
@@ -273,7 +257,6 @@ export const LiveScoresScreen: React.FC<LiveScoresScreenProps> = ({ navigation, 
         <Text style={styles.headerHint}>Tap a game to open prediction and matchup details</Text>
       </LinearGradient>
 
-      {/* Content */}
       {loading && games.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
@@ -341,8 +324,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-
-  // Header
   header: {
     paddingTop: SPACING.md,
     paddingBottom: SPACING.md,
@@ -412,8 +393,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: SPACING.xs,
   },
-
-  // Loading / Error / Empty
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -476,14 +455,10 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
-
-  // List
   listContent: {
     padding: SPACING.md,
     paddingBottom: SPACING.xxl,
   },
-
-  // Game Card
   gameCard: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.xl,
@@ -501,16 +476,12 @@ const styles = StyleSheet.create({
   gameCardInner: {
     padding: SPACING.md + 2,
   },
-
-  // Game header
   gameHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.sm,
   },
-
-  // Status badges
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -554,10 +525,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-
-  // Pulsing dot (reused from TodaysGameCard pattern)
-
-  // Outs indicator
   outsRow: {
     flexDirection: 'row',
     gap: 4,
@@ -575,8 +542,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warning,
     borderColor: COLORS.warning,
   },
-
-  // Scoreboard
   scoreboard: {
     gap: SPACING.sm + 2,
   },
@@ -591,9 +556,6 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     minWidth: 44,
     maxWidth: 72,
-  },
-  teamNameWinning: {
-    color: COLORS.textPrimary,
   },
   probablePitcher: {
     fontSize: FONT_SIZE.xs,
@@ -618,8 +580,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: COLORS.textPrimary,
   },
-
-  // Inning indicator
   inningContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -642,8 +602,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.textPrimary,
   },
-
-  // Game footer (live inning)
   gameFooter: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -653,8 +611,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
-
-  // R-H-E for final games
   rheContainer: {
     marginTop: SPACING.sm,
     paddingTop: SPACING.sm,

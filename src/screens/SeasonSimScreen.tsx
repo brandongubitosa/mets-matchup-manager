@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, METS_TEAM_ID, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { divisionShort, shortDate } from '../utils/format';
 import type { SeasonSimScreenNavigationProp, SeasonSimScreenRouteProp } from '../types';
 import { useSeasonBuilder } from '../hooks/useSeasonBuilder';
-import { seasonData } from '../services/seasonBuilder';
+import { seasonData, teamAbbr } from '../services/seasonBuilder';
+import { seasonStyles } from './seasonStyles';
 import {
   describeFinish,
   leagueContextFor,
@@ -22,13 +24,7 @@ type Props = {
 
 type Tab = 'log' | 'standings' | 'playoffs';
 
-const abbr = (id: number) => seasonData.teams.find((t) => t.id === id)?.abbr ?? '';
 const leagueShort = (league: string) => (league.startsWith('National') ? 'NL' : league.startsWith('American') ? 'AL' : league);
-const divisionShort = (d: string) => d.replace('National League', 'NL').replace('American League', 'AL');
-const shortDate = (ymd: string) => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-};
 const lastName = (name: string) => (name.startsWith('Replacement') ? 'Repl.' : name.split(' ').slice(-1)[0]);
 const gamesBack = (leader: StandingRow, r: StandingRow) => {
   const gb = (leader.wins - r.wins + (r.losses - leader.losses)) / 2;
@@ -37,7 +33,7 @@ const gamesBack = (leader: StandingRow, r: StandingRow) => {
 const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : Math.min(n % 10, 4) % 4] ?? 'th'}`;
 
 export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
-  const teamId = route.params?.teamId ?? 121;
+  const teamId = route.params?.teamId ?? METS_TEAM_ID;
   const b = useSeasonBuilder(teamId, { odds: false, moves: route.params?.moves });
   const [sim, setSim] = useState<SeasonSimulation | null>(null);
   const [count, setCount] = useState(0);
@@ -56,7 +52,7 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
     setSim(result);
     setCount((c) => c + 1);
     const row = result.standings.find((r) => r.teamId === teamId)!;
-    setHistory((h) => [{ wins: row.wins, finish: describeFinish(result, teamId, abbr, leagueShort) }, ...h].slice(0, 20));
+    setHistory((h) => [{ wins: row.wins, finish: describeFinish(result, teamId, teamAbbr, leagueShort) }, ...h].slice(0, 20));
   }, [b.loaded, b.projections, teamId]);
 
   // Sim once as soon as the roster (with saved moves) has loaded.
@@ -99,7 +95,7 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
     );
   }
 
-  const finish = describeFinish(sim, teamId, abbr, leagueShort);
+  const finish = describeFinish(sim, teamId, teamAbbr, leagueShort);
   const madePlayoffs = sim.playoffSeeds.some((s) => s.teamId === teamId);
   const champion = sim.champion === teamId;
   const avgWins = history.length ? history.reduce((s, h) => s + h.wins, 0) / history.length : row.wins;
@@ -200,7 +196,7 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
                 <View key={`${g.gamePk}-${i}`} style={styles.logRow}>
                   <Text style={styles.logDate}>{shortDate(g.date)}</Text>
                   <Text style={styles.logOpp}>
-                    {home ? 'vs' : '@'} {abbr(home ? g.away : g.home)}
+                    {home ? 'vs' : '@'} {teamAbbr(home ? g.away : g.home)}
                   </Text>
                   <Text style={[styles.logResult, { color: won ? COLORS.success : COLORS.danger }]}>
                     {won ? 'W' : 'L'} {us}-{them}
@@ -234,7 +230,7 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
                       return (
                         <View key={r.teamId} style={[styles.standRow, r.teamId === teamId && styles.standRowMine]}>
                           <Text style={[styles.standTeam, r.teamId === teamId && styles.standTeamMine]}>
-                            {abbr(r.teamId)}
+                            {teamAbbr(r.teamId)}
                             {seed ? ` (${seed.seed})` : ''}
                           </Text>
                           <Text style={styles.standCol}>
@@ -270,13 +266,13 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
                       <View key={i} style={[styles.seriesRow, mine && styles.standRowMine]}>
                         {s.league ? <Text style={styles.seriesLeague}>{leagueShort(s.league)}</Text> : null}
                         <Text style={[styles.seriesTeam, s.winner === s.high && styles.seriesWinner]}>
-                          ({seedOf(s.high)}) {abbr(s.high)}
+                          ({seedOf(s.high)}) {teamAbbr(s.high)}
                         </Text>
                         <Text style={styles.seriesScore}>
                           {s.highWins}-{s.lowWins}
                         </Text>
                         <Text style={[styles.seriesTeam, s.winner === s.low && styles.seriesWinner]}>
-                          ({seedOf(s.low)}) {abbr(s.low)}
+                          ({seedOf(s.low)}) {teamAbbr(s.low)}
                         </Text>
                       </View>
                     );
@@ -297,42 +293,14 @@ export const SeasonSimScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  center: { justifyContent: 'center', alignItems: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: SPACING.md - 2,
-    paddingHorizontal: SPACING.md,
-    gap: SPACING.sm,
-  },
-  backBtn: { paddingVertical: SPACING.xs, minWidth: 60 },
-  backBtnText: { color: COLORS.white, fontSize: FONT_SIZE.md, fontWeight: '600' },
-  headerTitle: { flex: 1, color: COLORS.white, fontSize: FONT_SIZE.lg, fontWeight: '800', textAlign: 'center' },
-  content: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xxl },
+const ownStyles = StyleSheet.create({
 
-  hero: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.xs },
   heroChamp: { backgroundColor: COLORS.primary },
-  heroEyebrow: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, fontWeight: '600' },
-  heroRecord: { fontSize: FONT_SIZE.hero, fontWeight: '900', color: COLORS.primary },
   heroFinish: { fontSize: FONT_SIZE.lg, fontWeight: '800', color: COLORS.textPrimary },
-  heroSub: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary },
   light: { color: COLORS.white },
   lightMuted: { color: 'rgba(255,255,255,0.8)' },
-  simBtn: {
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.secondary,
-    borderRadius: RADIUS.md,
-    paddingVertical: SPACING.sm + 2,
-    alignItems: 'center',
-  },
-  simBtnText: { color: COLORS.white, fontSize: FONT_SIZE.base, fontWeight: '800' },
 
   card: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.xs },
-  cardTitle: { fontSize: FONT_SIZE.base, fontWeight: '800', color: COLORS.textPrimary, marginBottom: SPACING.xs },
-  note: { fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, lineHeight: 18 },
-  footnote: { fontSize: FONT_SIZE.xs, color: COLORS.textMuted, lineHeight: 16 },
 
   historyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs },
   historyPill: { minWidth: 34, paddingVertical: 4, borderRadius: RADIUS.sm, alignItems: 'center' },
@@ -351,9 +319,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.lightGray,
     alignItems: 'center',
   },
-  tabActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  tabText: { fontSize: FONT_SIZE.sm, fontWeight: '700', color: COLORS.textSecondary },
-  tabTextActive: { color: COLORS.white },
 
   logRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: COLORS.borderLight, gap: SPACING.xs },
   logDate: { width: 52, fontSize: FONT_SIZE.sm, color: COLORS.textSecondary },
@@ -361,11 +326,6 @@ const styles = StyleSheet.create({
   logResult: { width: 78, fontSize: FONT_SIZE.sm, fontWeight: '800' },
   logSp: { flex: 1, fontSize: FONT_SIZE.xs, color: COLORS.textMuted, textAlign: 'right' },
 
-  standHeader: { flexDirection: 'row', alignItems: 'center' },
-  standRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.xs + 2, paddingHorizontal: SPACING.xs, borderRadius: RADIUS.sm },
-  standRowMine: { backgroundColor: COLORS.background },
-  standTeam: { flex: 1, fontSize: FONT_SIZE.md, fontWeight: '600', color: COLORS.textPrimary },
-  standTeamMine: { fontWeight: '900', color: COLORS.primary },
   standCol: { width: 56, textAlign: 'right', fontSize: FONT_SIZE.sm, color: COLORS.textSecondary, fontWeight: '600' },
 
   seriesRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: SPACING.xs + 2, paddingHorizontal: SPACING.xs, borderRadius: RADIUS.sm, gap: SPACING.sm },
@@ -374,3 +334,5 @@ const styles = StyleSheet.create({
   seriesWinner: { fontWeight: '900', color: COLORS.textPrimary },
   seriesScore: { width: 40, textAlign: 'center', fontSize: FONT_SIZE.md, fontWeight: '800', color: COLORS.textPrimary },
 });
+
+const styles = { ...seasonStyles, ...ownStyles };
