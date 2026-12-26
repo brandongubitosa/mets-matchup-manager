@@ -11,6 +11,8 @@ import { fetchSnapshot, get, mapLimit } from './lib/snapshot.ts';
 import { TUNING } from '../src/projection/constants.ts';
 import { buildLeagueContext, playerRoles, projectHitter, projectPitcher, runValue } from '../src/projection/players.ts';
 import { projectLeague } from '../src/projection/team.ts';
+import type { LeagueContext } from '../src/projection/players.ts';
+import type { TeamInput } from '../src/projection/team.ts';
 import { buildLeagueTotals, slimHitting, slimPitching } from '../src/projection/buildData.ts';
 import type { LeagueTotals, ProjectionData } from '../src/types/projection.ts';
 
@@ -82,14 +84,27 @@ const loadSeason = async (season: number): Promise<SeasonCase> => {
 
 // ---------- Team-level evaluation ----------
 
-const evaluateTeams = (cases: SeasonCase[]) => {
-  const pairs: { proj: number; actual: number }[] = [];
-  for (const c of cases) {
-    const lg = buildLeagueContext(c.data.league, c.data.season);
-    const inputs = c.data.teams.map((t) => ({
+const teamInputs = new WeakMap<SeasonCase, TeamInput[]>();
+const inputsFor = (c: SeasonCase): TeamInput[] => {
+  let inputs = teamInputs.get(c);
+  if (!inputs) {
+    inputs = c.data.teams.map((t) => ({
       teamId: t.id,
       players: (c.data.rosters[t.id] ?? []).map((id) => c.data.players[id]).filter(Boolean),
     }));
+    teamInputs.set(c, inputs);
+  }
+  return inputs;
+};
+
+const freshContext = (c: SeasonCase) => buildLeagueContext(c.data.league, c.data.season);
+
+/** contextFor may return a shared league context; projectLeague caches player projections per context. */
+const evaluateTeams = (cases: SeasonCase[], contextFor: (c: SeasonCase) => LeagueContext = freshContext) => {
+  const pairs: { proj: number; actual: number }[] = [];
+  for (const c of cases) {
+    const lg = contextFor(c);
+    const inputs = inputsFor(c);
     for (const t of projectLeague(inputs, lg)) pairs.push({ proj: t.wins, actual: c.actualWins[t.teamId] });
   }
   const n = pairs.length;
@@ -186,12 +201,24 @@ if (process.argv.includes('--search')) {
     oldDecline: [0.003, 0.006],
     youngGain: [0.003, 0.006],
   };
-  const keys = Object.keys(grid);
+  // Replacement levels do not affect the player projections a team's record is built from, so grid points
+  // that differ only in those share a context, and with it the cached projections. Add any other searched
+  // TUNING value that projectHitter() or projectPitcher() reads.
+  const playerKeys = ['hitterRegressionPa', 'pitcherRegressionBf', 'oldDecline', 'youngGain'];
+  const contexts = new Map<string, LeagueContext>();
+  const sharedContext = (params: Record<string, number>) => (c: SeasonCase) => {
+    const key = [c.data.season, ...playerKeys.map((k) => params[k])].join('|');
+    let lg = contexts.get(key);
+    if (!lg) contexts.set(key, (lg = freshContext(c)));
+    return lg;
+  };
+  // Player-level values first, so the points that share projections run back to back.
+  const keys = [...playerKeys, ...Object.keys(grid).filter((k) => !playerKeys.includes(k))];
   let best = { rmse: Infinity, params: {} as Record<string, number> };
   const walk = (i: number, params: Record<string, number>) => {
     if (i === keys.length) {
       Object.assign(TUNING, params);
-      const e = evaluateTeams(cases);
+      const e = evaluateTeams(cases, sharedContext(params));
       if (e.rmse < best.rmse) best = { rmse: e.rmse, params: { ...params } };
       return;
     }
