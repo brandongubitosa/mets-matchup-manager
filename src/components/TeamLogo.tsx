@@ -7,57 +7,15 @@ interface TeamLogoProps {
   size?: number;
 }
 
-// Map team abbreviations to ESPN's format (lowercase, some differ)
-const ESPN_ABBR_MAP: { [key: string]: string } = {
-  'LAA': 'laa',
-  'ARI': 'ari',
-  'BAL': 'bal',
-  'BOS': 'bos',
-  'CHC': 'chc',
-  'CIN': 'cin',
-  'CLE': 'cle',
-  'COL': 'col',
-  'DET': 'det',
-  'HOU': 'hou',
-  'KC': 'kc',
-  'LAD': 'lad',
-  'WSH': 'wsh',
-  'NYM': 'nym',
-  'OAK': 'oak',
-  'PIT': 'pit',
-  'SD': 'sd',
-  'SEA': 'sea',
-  'SF': 'sf',
-  'STL': 'stl',
-  'TB': 'tb',
-  'TEX': 'tex',
-  'TOR': 'tor',
-  'MIN': 'min',
-  'PHI': 'phi',
-  'ATL': 'atl',
-  'CWS': 'chw',
-  'MIA': 'mia',
-  'NYY': 'nyy',
-  'MIL': 'mil',
-};
-
-const getLogoUrl = (teamId: number): string => {
-  const team = MLB_TEAMS[teamId];
-  if (!team) return '';
-
-  const espnAbbr = ESPN_ABBR_MAP[team.abbreviation] || team.abbreviation.toLowerCase();
-  return `https://a.espncdn.com/i/teamlogos/mlb/500/${espnAbbr}.png`;
-};
+// ESPN's logo names, where they differ from MLB's abbreviations.
+const ESPN_ABBR: Record<string, string> = { CWS: 'chw', ATH: 'oak' };
 
 export const TeamLogo: React.FC<TeamLogoProps> = ({
   teamId,
   size = 40,
 }) => {
-  const [error, setError] = useState(false);
-
-  const team = MLB_TEAMS[teamId];
-  const abbreviation = team?.abbreviation || '???';
-  const logoUrl = getLogoUrl(teamId);
+  const [failedTeamId, setFailedTeamId] = useState<number | null>(null);
+  const abbreviation = MLB_TEAMS[teamId]?.abbreviation;
 
   const containerStyle = {
     width: size,
@@ -65,11 +23,11 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
     borderRadius: size / 2,
   };
 
-  if (error || !logoUrl) {
+  if (!abbreviation || failedTeamId === teamId) {
     return (
       <View style={[styles.fallbackContainer, containerStyle]}>
         <Text style={[styles.fallbackText, { fontSize: size * 0.35 }]}>
-          {abbreviation}
+          {abbreviation ?? '???'}
         </Text>
       </View>
     );
@@ -78,9 +36,9 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
   return (
     <View style={[styles.container, containerStyle]}>
       <Image
-        source={{ uri: logoUrl }}
+        source={{ uri: `https://a.espncdn.com/i/teamlogos/mlb/500/${ESPN_ABBR[abbreviation] ?? abbreviation.toLowerCase()}.png` }}
         style={{ width: size, height: size }}
-        onError={() => setError(true)}
+        onError={() => setFailedTeamId(teamId)}
         resizeMode="contain"
       />
     </View>

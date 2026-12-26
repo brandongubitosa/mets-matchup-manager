@@ -149,7 +149,7 @@ export const MLB_TEAMS: { [key: number]: { name: string; abbreviation: string } 
   119: { name: 'Los Angeles Dodgers', abbreviation: 'LAD' },
   120: { name: 'Washington Nationals', abbreviation: 'WSH' },
   121: { name: 'New York Mets', abbreviation: 'NYM' },
-  133: { name: 'Oakland Athletics', abbreviation: 'OAK' },
+  133: { name: 'Athletics', abbreviation: 'ATH' },
   134: { name: 'Pittsburgh Pirates', abbreviation: 'PIT' },
   135: { name: 'San Diego Padres', abbreviation: 'SD' },
   136: { name: 'Seattle Mariners', abbreviation: 'SEA' },

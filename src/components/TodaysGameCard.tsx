@@ -1,67 +1,118 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
 import { NO_GAME_SCHEDULED_TODAY } from '../services/mlbApi';
 import { useTodaysGame, useGameLineup } from '../hooks';
 import { TodaysGame, Player, LineupPlayer } from '../types';
+import { formatGameTime } from '../utils/format';
+import { PulsingDot } from './PulsingDot';
 import { TeamLogo } from './TeamLogo';
 import { SkeletonGameCard } from './SkeletonLoader';
 
 interface TodaysGameCardProps {
   teamId: number;
   teamName: string;
-  onViewMatchups?: (opponentId: number, opponentName: string) => void;
-  onPredictGame?: (game: TodaysGame, opposingPitcher: Player | null) => void;
-  onProbablePitcherPress?: (pitcher: Player, opponentTeamId: number, opponentTeamName: string) => void;
-  onPlayerPress?: (playerId: number, opponentTeamId: number, opponentTeamName: string) => void;
-  compact?: boolean;
+  onViewMatchups: (opponentId: number, opponentName: string) => void;
+  onPredictGame: (game: TodaysGame, opposingPitcher: Player | null) => void;
+  onPlayerPress: (playerId: number, opponentTeamId: number, opponentTeamName: string) => void;
 }
 
-const formatGameTime = (isoString: string): string => {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-};
+const abbrOf = (teamId: number): string => MLB_TEAMS[teamId]?.abbreviation ?? '???';
 
-const PulsingDot: React.FC = () => {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+const Message: React.FC<{ title: string; text: string; action: string; onPress: () => void }> = ({
+  title,
+  text,
+  action,
+  onPress,
+}) => (
+  <View style={styles.container}>
+    <View style={styles.noGameContent}>
+      <Text style={styles.noGameTitle}>{title}</Text>
+      <Text style={styles.noGameText}>{text}</Text>
+      <TouchableOpacity onPress={onPress} style={styles.retryButton} activeOpacity={0.7} accessibilityRole="button">
+        <Text style={styles.retryText}>{action}</Text>
+      </TouchableOpacity>
+    </View>
+  </View>
+);
 
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 0.3,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [pulseAnim]);
+const TeamColumn: React.FC<{
+  teamId: number;
+  isHome: boolean;
+  score?: number;
+  result: 'W' | 'L' | null;
+}> = ({ teamId, isHome, score, result }) => (
+  <View style={styles.teamInfo}>
+    <TeamLogo teamId={teamId} size={40} />
+    <Text style={styles.teamAbbr}>{abbrOf(teamId)}</Text>
+    {score !== undefined ? (
+      <Text style={[styles.scoreText, result === 'W' && styles.scoreWinner, result === 'L' && styles.scoreLoser]}>
+        {score}
+      </Text>
+    ) : (
+      <View style={[styles.homeAwayBadge, isHome && styles.homeAwayBadgeActive]}>
+        <Text style={[styles.homeAway, isHome && styles.homeAwayActive]}>{isHome ? 'HOME' : 'AWAY'}</Text>
+      </View>
+    )}
+    {result && (
+      <View style={[styles.resultBadge, result === 'W' ? styles.resultWin : styles.resultLoss]}>
+        <Text style={styles.resultBadgeText}>{result}</Text>
+      </View>
+    )}
+  </View>
+);
 
-  return (
-    <Animated.View style={[styles.pulseDot, { opacity: pulseAnim }]} />
-  );
-};
+const StarterColumn: React.FC<{
+  teamId: number;
+  pitcher?: { id: number; fullName: string };
+  hand?: string;
+  alignRight?: boolean;
+  onPress: (playerId: number) => void;
+}> = ({ teamId, pitcher, hand, alignRight, onPress }) => (
+  <View style={[styles.pitcherCol, alignRight && styles.pitcherColRight]}>
+    <Text style={styles.pitcherColLabel}>{abbrOf(teamId)} SP</Text>
+    {pitcher ? (
+      <>
+        <TouchableOpacity onPress={() => onPress(pitcher.id)} activeOpacity={0.75}>
+          <Text style={styles.pitcherColName} numberOfLines={1} ellipsizeMode="tail">
+            {pitcher.fullName.split(' ').slice(1).join(' ') || pitcher.fullName}
+          </Text>
+        </TouchableOpacity>
+        {hand && <Text style={styles.pitcherHandLabel}>{hand === 'R' ? 'RHP' : 'LHP'}</Text>}
+      </>
+    ) : (
+      <Text style={styles.pitcherColTBD}>TBD</Text>
+    )}
+  </View>
+);
+
+const LineupCell: React.FC<{
+  order: number;
+  batter?: LineupPlayer;
+  alignRight?: boolean;
+  onPress: (playerId: number) => void;
+}> = ({ order, batter, alignRight, onPress }) => (
+  <TouchableOpacity
+    style={[styles.lineupBatter, alignRight && styles.lineupBatterRight]}
+    onPress={() => batter && onPress(batter.playerId)}
+    disabled={!batter}
+    activeOpacity={0.7}
+  >
+    <Text style={styles.lineupBatOrder}>{order}</Text>
+    <Text style={[styles.lineupBatName, batter && styles.lineupBatNameTappable]} numberOfLines={1}>
+      {batter ? batter.fullName.split(' ').slice(-1)[0] : '—'}
+    </Text>
+    <Text style={styles.lineupBatPos}>{batter?.position ?? ''}</Text>
+  </TouchableOpacity>
+);
 
 export const TodaysGameCard: React.FC<TodaysGameCardProps> = ({
   teamId,
   teamName,
   onViewMatchups,
   onPredictGame,
-  onProbablePitcherPress,
   onPlayerPress,
-  compact = false,
 }) => {
   const { game, opposingPitcher, loading, error, refetch } = useTodaysGame(teamId);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -72,77 +123,39 @@ export const TodaysGameCard: React.FC<TodaysGameCardProps> = ({
     setLineupRefreshCounter((c) => c + 1);
     setRefreshing(false);
   }, [refetch]);
-  const { homeLineup, awayLineup, loading: lineupLoading } = useGameLineup(
-    compact ? game?.gameId : undefined,
-    lineupRefreshCounter
-  );
+  const { homeLineup, awayLineup, loading: lineupLoading } = useGameLineup(game?.gameId, lineupRefreshCounter);
 
-  // Determine which lineup side belongs to my team vs opponent
-  const myLineup: LineupPlayer[] = game?.isHome ? homeLineup : awayLineup;
-  const oppLineup: LineupPlayer[] = game?.isHome ? awayLineup : homeLineup;
-
-  const displayLineupLoading = compact && lineupLoading;
-
-  if (loading) {
-    return <SkeletonGameCard />;
-  }
-
+  if (loading) return <SkeletonGameCard />;
   if (error && error !== NO_GAME_SCHEDULED_TODAY) {
-    return (
-      <View style={[styles.container, compact && styles.containerCompact]}>
-        <View style={styles.noGameContent}>
-          <Text style={styles.scheduleErrorTitle}>Couldn&apos;t load schedule</Text>
-          <Text style={styles.scheduleErrorText}>{error}</Text>
-          <TouchableOpacity
-            onPress={() => refetch(true)}
-            style={styles.retryButton}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Retry loading schedule"
-          >
-            <Text style={styles.retryText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
+    return <Message title="Couldn't load schedule" text={error} action="Try again" onPress={() => refetch(true)} />;
   }
-
   if (!game) {
     return (
-      <View style={[styles.container, compact && styles.containerCompact]}>
-        <View style={styles.noGameContent}>
-          <Text style={styles.noGameTitle}>No Game Today</Text>
-          <Text style={styles.noGameText}>
-            {teamName} doesn&apos;t have a game scheduled for today.
-          </Text>
-          <TouchableOpacity
-            onPress={() => refetch(true)}
-            style={styles.retryButton}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Refresh schedule"
-          >
-            <Text style={styles.retryText}>Refresh</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <Message
+        title="No Game Today"
+        text={`${teamName} doesn't have a game scheduled for today.`}
+        action="Refresh"
+        onPress={() => refetch(true)}
+      />
     );
   }
 
-  const opponentAbbr = MLB_TEAMS[game.opponent.id]?.abbreviation || '???';
-  const logoSize = compact ? 40 : 48;
-  const isFinal = game.status === 'Final';
-  const isLive  = game.status === 'Live';
-  const isPostponed = game.status === 'Postponed' || game.status === 'Delayed' || game.status === 'Cancelled';
+  const { opponent, isHome, status } = game;
+  const myLineup = isHome ? homeLineup : awayLineup;
+  const oppLineup = isHome ? awayLineup : homeLineup;
+  const isFinal = status === 'Final';
+  const isLive = status === 'Live';
+  const isOff = status === 'Postponed' || status === 'Cancelled';
+  const showScore = isFinal || isLive;
 
-  // Determine winner for W/L badges
-  const myScore   = game.isHome ? game.homeScore : game.awayScore;
-  const oppScore  = game.isHome ? game.awayScore : game.homeScore;
-  const iWon      = isFinal && myScore !== undefined && oppScore !== undefined && myScore > oppScore;
-  const iLost     = isFinal && myScore !== undefined && oppScore !== undefined && myScore < oppScore;
+  const myScore = isHome ? game.homeScore : game.awayScore;
+  const oppScore = isHome ? game.awayScore : game.homeScore;
+  const decided = isFinal && myScore !== undefined && oppScore !== undefined && myScore !== oppScore;
+  const iWon = decided && myScore > oppScore;
+  const openPlayer = (playerId: number) => onPlayerPress(playerId, opponent.id, opponent.name);
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact]}>
+    <View style={styles.container}>
       <LinearGradient
         colors={isFinal ? ['#374151', '#4B5563'] : [COLORS.primaryDark, COLORS.primary]}
         start={{ x: 0, y: 0 }}
@@ -150,275 +163,124 @@ export const TodaysGameCard: React.FC<TodaysGameCardProps> = ({
         style={styles.header}
       >
         <View style={styles.headerLeft}>
-          {isLive ? <PulsingDot /> : null}
+          {isLive && <PulsingDot size={8} color={COLORS.success} />}
           {isFinal ? (
             <View style={styles.finalBadge}>
               <Text style={styles.finalBadgeText}>FINAL</Text>
             </View>
           ) : (
-            <Text style={styles.headerTitle}>
-              {isLive ? 'LIVE' : isPostponed ? game.status.toUpperCase() : "TODAY'S GAME"}
-            </Text>
+            <Text style={styles.headerTitle}>{status === 'Preview' ? "TODAY'S GAME" : status.toUpperCase()}</Text>
           )}
         </View>
-        <Text style={styles.gameTime}>
-          {isFinal || isLive ? '' : formatGameTime(game.gameTime)}
-        </Text>
+        <Text style={styles.gameTime}>{showScore || isOff ? '' : formatGameTime(game.gameTime)}</Text>
       </LinearGradient>
 
-      <View style={[styles.matchupRow, compact && styles.matchupRowCompact]}>
-        <View style={styles.teamInfo}>
-          <TeamLogo teamId={teamId} size={logoSize} />
-          <Text style={[styles.teamAbbr, compact && styles.teamAbbrCompact]}>
-            {MLB_TEAMS[teamId]?.abbreviation || '???'}
-          </Text>
-          {(isFinal || isLive) && myScore !== undefined ? (
-            <Text style={[styles.scoreText, iWon && styles.scoreWinner, iLost && styles.scoreLoser]}>
-              {myScore}
-            </Text>
-          ) : (
-            <View style={[styles.homeAwayBadge, game.isHome && styles.homeAwayBadgeActive]}>
-              <Text style={[styles.homeAway, game.isHome && styles.homeAwayActive]}>
-                {game.isHome ? 'HOME' : 'AWAY'}
-              </Text>
-            </View>
-          )}
-          {isFinal && (
-            <View style={[styles.resultBadge, iWon ? styles.resultWin : iLost ? styles.resultLoss : styles.resultTie]}>
-              <Text style={styles.resultBadgeText}>{iWon ? 'W' : iLost ? 'L' : 'T'}</Text>
-            </View>
-          )}
-        </View>
-
+      <View style={styles.matchupRow}>
+        <TeamColumn
+          teamId={teamId}
+          isHome={isHome}
+          score={showScore ? myScore : undefined}
+          result={decided ? (iWon ? 'W' : 'L') : null}
+        />
         <View style={styles.vsContainer}>
-          <Text style={styles.vsText}>{(isFinal || isLive) ? '–' : 'VS'}</Text>
+          <Text style={styles.vsText}>{showScore ? '–' : 'VS'}</Text>
         </View>
-
-        <View style={styles.teamInfo}>
-          <TeamLogo teamId={game.opponent.id} size={logoSize} />
-          <Text style={[styles.teamAbbr, compact && styles.teamAbbrCompact]}>{opponentAbbr}</Text>
-          {(isFinal || isLive) && oppScore !== undefined ? (
-            <Text style={[styles.scoreText, iLost && styles.scoreWinner, iWon && styles.scoreLoser]}>
-              {oppScore}
-            </Text>
-          ) : (
-            <View style={[styles.homeAwayBadge, !game.isHome && styles.homeAwayBadgeActive]}>
-              <Text style={[styles.homeAway, !game.isHome && styles.homeAwayActive]}>
-                {game.isHome ? 'AWAY' : 'HOME'}
-              </Text>
-            </View>
-          )}
-          {isFinal && (
-            <View style={[styles.resultBadge, iLost ? styles.resultWin : iWon ? styles.resultLoss : styles.resultTie]}>
-              <Text style={styles.resultBadgeText}>{iLost ? 'W' : iWon ? 'L' : 'T'}</Text>
-            </View>
-          )}
-        </View>
+        <TeamColumn
+          teamId={opponent.id}
+          isHome={!isHome}
+          score={showScore ? oppScore : undefined}
+          result={decided ? (iWon ? 'L' : 'W') : null}
+        />
       </View>
 
-      {/* Pitchers row — dual display in compact mode, single in default */}
-      {compact ? (
-        <View style={styles.dualPitcherRow}>
-          {/* My team's pitcher */}
-          <View style={styles.pitcherCol}>
-            <Text style={styles.pitcherColLabel}>
-              {MLB_TEAMS[teamId]?.abbreviation} SP
-            </Text>
-            {game.myProbablePitcher ? (
-              <>
-                <TouchableOpacity
-                  onPress={() => onPlayerPress?.(game.myProbablePitcher!.id, game.opponent.id, game.opponent.name)}
-                  disabled={!onPlayerPress}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.pitcherColName, onPlayerPress && styles.pitcherColNameTappable]} numberOfLines={1} ellipsizeMode="tail">
-                    {game.myProbablePitcher.fullName.split(' ').slice(1).join(' ') || game.myProbablePitcher.fullName}
-                  </Text>
-                </TouchableOpacity>
-                {game.myProbablePitcher.pitchHand && (
-                  <Text style={styles.pitcherHandLabel}>
-                    {game.myProbablePitcher.pitchHand === 'R' ? 'RHP' : 'LHP'}
-                  </Text>
-                )}
-              </>
-            ) : (
-              <Text style={styles.pitcherColTBD}>TBD</Text>
-            )}
+      <View style={styles.dualPitcherRow}>
+        <StarterColumn
+          teamId={teamId}
+          pitcher={game.myProbablePitcher}
+          hand={game.myProbablePitcher?.pitchHand}
+          onPress={openPlayer}
+        />
+        <View style={styles.pitcherColDivider} />
+        <StarterColumn
+          teamId={opponent.id}
+          pitcher={opposingPitcher ?? undefined}
+          hand={opposingPitcher?.pitchHand?.code}
+          alignRight
+          onPress={openPlayer}
+        />
+      </View>
+
+      <View style={styles.lineupSection}>
+        <View style={styles.lineupHeaderRow}>
+          <View style={styles.lineupHeaderCol}>
+            <TeamLogo teamId={teamId} size={16} />
+            <Text style={styles.lineupHeaderAbbr}>{abbrOf(teamId)}</Text>
           </View>
-          <View style={styles.pitcherColDivider} />
-          {/* Opposing pitcher */}
-          <View style={[styles.pitcherCol, styles.pitcherColRight]}>
-            <Text style={styles.pitcherColLabel}>
-              {opponentAbbr} SP
-            </Text>
-            {opposingPitcher ? (
-              <>
-                <TouchableOpacity
-                  onPress={() => onPlayerPress?.(opposingPitcher.id, game.opponent.id, game.opponent.name)}
-                  disabled={!onPlayerPress}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.pitcherColName, onPlayerPress && styles.pitcherColNameTappable]} numberOfLines={1} ellipsizeMode="tail">
-                    {opposingPitcher.lastName || opposingPitcher.fullName}
-                  </Text>
-                </TouchableOpacity>
-                {opposingPitcher.pitchHand?.code && (
-                  <Text style={styles.pitcherHandLabel}>
-                    {opposingPitcher.pitchHand.code === 'R' ? 'RHP' : 'LHP'}
-                  </Text>
-                )}
-              </>
-            ) : (
-              <Text style={styles.pitcherColTBD}>TBD</Text>
-            )}
+          <View style={styles.lineupHeaderDivider} />
+          <View style={[styles.lineupHeaderCol, styles.lineupHeaderColRight]}>
+            <Text style={styles.lineupHeaderAbbr}>{abbrOf(opponent.id)}</Text>
+            <TeamLogo teamId={opponent.id} size={16} />
           </View>
         </View>
-      ) : (
-        opposingPitcher && (
-          <View style={styles.pitcherInfo}>
-            <Text style={styles.pitcherLabel}>Probable Starter  </Text>
-            <TouchableOpacity
-              onPress={() =>
-                onProbablePitcherPress?.(opposingPitcher, game.opponent.id, game.opponent.name)
-              }
-              disabled={!onProbablePitcherPress}
-              activeOpacity={0.75}
-              style={styles.pitcherNameWrap}
-            >
-              <Text style={styles.pitcherName} numberOfLines={1} ellipsizeMode="tail">
-                {opposingPitcher.fullName}
-              </Text>
-            </TouchableOpacity>
-            {opposingPitcher.pitchHand && (
-              <View style={styles.pitcherHandBadge}>
-                <Text style={styles.pitcherHand}>
-                  {opposingPitcher.pitchHand.code === 'R' ? 'RHP' : 'LHP'}
-                </Text>
-              </View>
-            )}
-          </View>
-        )
-      )}
 
-      {/* Batting lineups — side-by-side in compact mode */}
-      {compact && (
-        <View style={styles.lineupSection}>
-          {/* Column headers */}
-          <View style={styles.lineupHeaderRow}>
-            <View style={styles.lineupHeaderCol}>
-              <TeamLogo teamId={teamId} size={16} />
-              <Text style={styles.lineupHeaderAbbr}>{MLB_TEAMS[teamId]?.abbreviation ?? '???'}</Text>
-            </View>
-            <View style={styles.lineupHeaderDivider} />
-            <View style={[styles.lineupHeaderCol, styles.lineupHeaderColRight]}>
-              <Text style={styles.lineupHeaderAbbr}>{opponentAbbr}</Text>
-              <TeamLogo teamId={game.opponent.id} size={16} />
-            </View>
+        {lineupLoading ? (
+          <View style={styles.lineupLoading}>
+            <ActivityIndicator size="small" color={COLORS.textMuted} />
           </View>
-
-          {displayLineupLoading ? (
-            <View style={styles.lineupLoading}>
-              <ActivityIndicator size="small" color={COLORS.textMuted} />
-            </View>
-          ) : (myLineup.length === 0 || oppLineup.length === 0) ? (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
-              }
-            >
+        ) : (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.lineupScrollContent}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
+            }
+          >
+            {myLineup.length === 0 || oppLineup.length === 0 ? (
               <View style={styles.lineupTbd}>
                 <Text style={styles.lineupTbdText}>Official lineups not yet posted</Text>
               </View>
-            </ScrollView>
-          ) : (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.lineupScrollContent}
-              refreshControl={
-                <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
-              }
-            >
-              {Array.from({ length: Math.max(myLineup.length, oppLineup.length, 9) }, (_, i) => {
-                const mine = myLineup[i];
-                const opp = oppLineup[i];
-                return (
-                  <View key={i} style={styles.lineupPairRow}>
-                    {/* My team batter */}
-                    <TouchableOpacity
-                      style={styles.lineupBatterLeft}
-                      onPress={() => mine && onPlayerPress?.(mine.playerId, game.opponent.id, game.opponent.name)}
-                      disabled={!mine || !onPlayerPress}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.lineupBatOrder}>{i + 1}</Text>
-                      <Text style={[styles.lineupBatName, mine && onPlayerPress && styles.lineupBatNameTappable]} numberOfLines={1}>
-                        {mine ? mine.fullName.split(' ').slice(-1)[0] : '—'}
-                      </Text>
-                      <Text style={styles.lineupBatPos}>{mine?.position ?? ''}</Text>
-                    </TouchableOpacity>
+            ) : (
+              Array.from({ length: 9 }, (_, i) => (
+                <View key={i} style={styles.lineupPairRow}>
+                  <LineupCell order={i + 1} batter={myLineup[i]} onPress={openPlayer} />
+                  <View style={styles.lineupPairDivider} />
+                  <LineupCell order={i + 1} batter={oppLineup[i]} alignRight onPress={openPlayer} />
+                </View>
+              ))
+            )}
+          </ScrollView>
+        )}
+      </View>
 
-                    <View style={styles.lineupPairDivider} />
-
-                    {/* Opponent batter */}
-                    <TouchableOpacity
-                      style={styles.lineupBatterRight}
-                      onPress={() => opp && onPlayerPress?.(opp.playerId, game.opponent.id, game.opponent.name)}
-                      disabled={!opp || !onPlayerPress}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.lineupBatPos}>{opp?.position ?? ''}</Text>
-                      <Text style={[styles.lineupBatName, opp && onPlayerPress && styles.lineupBatNameTappable]} numberOfLines={1}>
-                        {opp ? opp.fullName.split(' ').slice(-1)[0] : '—'}
-                      </Text>
-                      <Text style={styles.lineupBatOrder}>{i + 1}</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          )}
-        </View>
-      )}
-
-      {/* Action buttons — hidden for completed games */}
-      {!isFinal && (onViewMatchups || onPredictGame) && (
-        <View style={compact ? styles.buttonsRow : undefined}>
-          {onViewMatchups && (
-            <TouchableOpacity
-              style={[styles.viewMatchupsButton, compact && styles.viewMatchupsButtonCompact]}
-              onPress={() => onViewMatchups(game.opponent.id, game.opponent.name)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel={`View matchups against ${game.opponent.name}`}
+      {!isFinal && !isOff && (
+        <View style={styles.buttonsRow}>
+          <TouchableOpacity
+            style={styles.viewMatchupsButton}
+            onPress={() => onViewMatchups(opponent.id, opponent.name)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`View matchups against ${opponent.name}`}
+          >
+            <LinearGradient
+              colors={[COLORS.secondary, COLORS.secondaryLight]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.viewMatchupsGradient}
             >
-              <LinearGradient
-                colors={[COLORS.secondary, COLORS.secondaryLight]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.viewMatchupsGradient}
-              >
-                <Text style={styles.viewMatchupsText}>
-                  {compact ? `vs ${opponentAbbr} Matchups` : `View Matchups vs ${opponentAbbr}`}
-                </Text>
-                <Text style={styles.viewMatchupsArrow}>›</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          )}
-          {onPredictGame && (
-            <TouchableOpacity
-              style={[styles.predictButton, compact && styles.predictButtonCompact]}
-              onPress={() => onPredictGame(game, opposingPitcher)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Predict game outcome"
-            >
-              <Text style={styles.predictButtonText}>
-                {compact ? 'Predict' : 'Predict Game Outcome'}
-              </Text>
-              <Text style={styles.predictButtonArrow}>›</Text>
-            </TouchableOpacity>
-          )}
+              <Text style={styles.viewMatchupsText}>vs {abbrOf(opponent.id)} Matchups</Text>
+              <Text style={styles.viewMatchupsArrow}>›</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.predictButton}
+            onPress={() => onPredictGame(game, opposingPitcher)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Predict game outcome"
+          >
+            <Text style={styles.predictButtonText}>Predict</Text>
+            <Text style={styles.predictButtonArrow}>›</Text>
+          </TouchableOpacity>
         </View>
       )}
     </View>
@@ -427,15 +289,11 @@ export const TodaysGameCard: React.FC<TodaysGameCardProps> = ({
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,
-    marginBottom: SPACING.md,
     overflow: 'hidden',
     ...SHADOW.md,
-  },
-  containerCompact: {
-    flex: 1,
-    marginBottom: 0,
   },
   header: {
     flexDirection: 'row',
@@ -448,12 +306,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-  },
-  pulseDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.success,
   },
   headerTitle: {
     fontSize: FONT_SIZE.sm,
@@ -470,24 +322,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.md,
-  },
-  matchupRowCompact: {
     paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
   },
   teamInfo: {
     alignItems: 'center',
     flex: 1,
   },
   teamAbbr: {
-    fontSize: FONT_SIZE.xxl,
+    fontSize: FONT_SIZE.lg,
     fontWeight: '800',
     color: COLORS.textPrimary,
     marginTop: SPACING.xs,
-  },
-  teamAbbrCompact: {
-    fontSize: FONT_SIZE.lg,
   },
   homeAwayBadge: {
     marginTop: SPACING.xs,
@@ -520,17 +366,6 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.sm,
     color: COLORS.textSecondary,
     fontWeight: '800',
-  },
-  pitcherInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
-    paddingBottom: SPACING.md,
-    gap: SPACING.xs,
-  },
-  pitcherInfoCompact: {
-    paddingBottom: SPACING.xs,
   },
 
   // ── Dual pitcher row (compact) ───────────────────────────────────────────
@@ -566,9 +401,6 @@ const styles = StyleSheet.create({
   pitcherColName: {
     fontSize: FONT_SIZE.sm,
     fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  pitcherColNameTappable: {
     color: COLORS.primary,
     textDecorationLine: 'underline',
   },
@@ -641,7 +473,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
   },
-  lineupBatterLeft: {
+  lineupBatter: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -650,13 +482,7 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   lineupBatterRight: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs + 1,
-    gap: SPACING.xs,
   },
   lineupPairDivider: {
     width: 1,
@@ -686,42 +512,14 @@ const styles = StyleSheet.create({
     width: 22,
     textAlign: 'center',
   },
-  pitcherLabel: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    flexShrink: 0,
-  },
-  pitcherNameWrap: {
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  pitcherName: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    flexShrink: 1,
-  },
-  pitcherHandBadge: {
-    backgroundColor: `${COLORS.primary}12`,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
-    borderRadius: RADIUS.full,
-  },
-  pitcherHand: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
   buttonsRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
   viewMatchupsButton: {
-    overflow: 'hidden',
-  },
-  viewMatchupsButtonCompact: {
     flex: 1,
+    overflow: 'hidden',
   },
   viewMatchupsGradient: {
     flexDirection: 'row',
@@ -741,6 +539,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   predictButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -748,9 +547,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     backgroundColor: COLORS.background,
     gap: SPACING.xs,
-  },
-  predictButtonCompact: {
-    flex: 1,
     borderLeftWidth: 1,
     borderLeftColor: COLORS.borderLight,
   },
@@ -775,18 +571,6 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   noGameText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-  },
-  scheduleErrorTitle: {
-    fontSize: FONT_SIZE.base,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: SPACING.xs,
-    textAlign: 'center',
-  },
-  scheduleErrorText: {
     fontSize: FONT_SIZE.sm,
     color: COLORS.textSecondary,
     textAlign: 'center',
@@ -840,9 +624,6 @@ const styles = StyleSheet.create({
   },
   resultLoss: {
     backgroundColor: COLORS.danger,
-  },
-  resultTie: {
-    backgroundColor: COLORS.textMuted,
   },
   resultBadgeText: {
     fontSize: FONT_SIZE.xs,

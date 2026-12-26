@@ -156,20 +156,26 @@ describe('mlbApi', () => {
 
       const batters = await getTeamBatters(121);
 
-      expect(batters).toHaveLength(1);
-      expect(batters[0].fullName).toBe('Batter One');
+      expect(batters.success && batters.data.map((p) => p.fullName)).toEqual(['Batter One']);
     });
 
-    // Note: Two-way player filtering (TWP) is handled by the filter logic in getTeamBatters
-    // Filter: position.type !== 'Pitcher' || position.abbreviation === 'TWP'
-    // This allows TWP players to be included in batters list
+    it('lists two-way players as both batters and pitchers', async () => {
+      const twoWay = {
+        person: { id: 3, fullName: 'Two Way' },
+        position: { type: 'Two-Way Player', abbreviation: 'TWP' },
+        status: { code: 'A' },
+      };
+      mockGet.mockResolvedValue({ data: { roster: [twoWay] } });
+      const lists = await Promise.all([getTeamBatters(121), getTeamPitchers(121)]);
+      expect(lists.map((l) => l.success && l.data.length)).toEqual([1, 1]);
+    });
 
-    it('returns empty array on error', async () => {
+    it('reports a failed request instead of an empty roster', async () => {
       mockGet.mockRejectedValueOnce(new Error('Network error'));
 
       const batters = await getTeamBatters(121);
 
-      expect(batters).toEqual([]);
+      expect(batters.success).toBe(false);
     });
   });
 
@@ -196,8 +202,7 @@ describe('mlbApi', () => {
 
       const pitchers = await getTeamPitchers(121);
 
-      expect(pitchers).toHaveLength(1);
-      expect(pitchers[0].fullName).toBe('Pitcher One');
+      expect(pitchers.success && pitchers.data.map((p) => p.fullName)).toEqual(['Pitcher One']);
     });
   });
 

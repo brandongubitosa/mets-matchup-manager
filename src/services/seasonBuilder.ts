@@ -1,14 +1,13 @@
 // Candidate lists and helpers for the Season Builder screen.
 
-import projectionJson from '../data/projectionData.json';
-import type { ProjectionData, ProjectionPlayer } from '../types/projection';
+import type { ProjectionPlayer } from '../types/projection';
 import { leagueContextFor, marginalWins, type FixedWarPlayer, type RosterMoves } from '../projection';
 import { cachedHitter, cachedPitcher } from '../projection/team';
 import { playerRoles } from '../projection/players';
-import { getFreeAgents, type FreeAgent } from './projectionData';
+import { getFreeAgents, seasonData, type FreeAgent } from './projectionData';
 import { MIN_SALARY, addedCost, playerCost } from './payroll';
 
-export const seasonData = projectionJson as unknown as ProjectionData;
+export { seasonData };
 
 export type CandidateSource = 'freeAgent' | 'trade' | 'callUp';
 

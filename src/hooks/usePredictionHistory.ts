@@ -21,6 +21,7 @@ interface UsePredictionHistoryReturn {
   stats: PredictionStats;
   loading: boolean;
   addRecord: (record: PredictionRecord) => Promise<void>;
+  reload: () => Promise<void>;
   refreshResults: () => Promise<void>;
   clearAll: () => Promise<void>;
 }
@@ -44,9 +45,7 @@ export const usePredictionHistory = (): UsePredictionHistoryReturn => {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    const stored = await getPredictionRecords();
-    setRecords(stored);
+    setRecords(await getPredictionRecords());
     setLoading(false);
   }, []);
 
@@ -111,6 +110,7 @@ export const usePredictionHistory = (): UsePredictionHistoryReturn => {
     stats: computeStats(records),
     loading,
     addRecord,
+    reload: load,
     refreshResults,
     clearAll,
   };

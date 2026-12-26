@@ -4,14 +4,11 @@
 
 import payrollJson from '../data/payroll.json';
 import type { RosterMoves } from '../projection';
-import { getFreeAgents } from './projectionData';
+import { getFreeAgents, seasonData } from './projectionData';
 
 interface PlayerPay {
-  name: string;
   salary: number;
   cbt: number;
-  type: string | null;
-  estimate: boolean;
 }
 interface TeamPay {
   payroll: number | null;
@@ -19,7 +16,7 @@ interface TeamPay {
   players: Record<string, PlayerPay>;
 }
 
-const data = payrollJson as unknown as { season: number; updatedAt: string; teams: Record<string, TeamPay> };
+const data = payrollJson as unknown as { teams: Record<string, TeamPay> };
 
 /** Minimum salary used for players with no listed contract (pre-arb, call-ups). 2026 level. */
 export const MIN_SALARY = 780_000;
@@ -76,14 +73,14 @@ for (const fa of getFreeAgents()) {
 }
 
 /** A player's 2027 cost: contract (salary and CBT hit), free agent median AAV, or the minimum. */
-export const playerCost = (playerId: number): { salary: number; cbt: number; source: 'contract' | 'freeAgent' | 'minimum' } => {
+export const playerCost = (playerId: number): PlayerPay => {
   for (const team of Object.values(data.teams)) {
     const p = team.players[playerId];
-    if (p) return { salary: p.salary, cbt: p.cbt, source: 'contract' };
+    if (p) return { salary: p.salary, cbt: p.cbt };
   }
   const aav = freeAgentAavByMlbId.get(playerId);
-  if (aav) return { salary: aav, cbt: aav, source: 'freeAgent' };
-  return { salary: MIN_SALARY, cbt: MIN_SALARY, source: 'minimum' };
+  if (aav) return { salary: aav, cbt: aav };
+  return { salary: MIN_SALARY, cbt: MIN_SALARY };
 };
 
 export const fixedWarCost = (fangraphsId: string | undefined): number =>
@@ -104,8 +101,7 @@ export interface TeamPayroll {
  */
 export const addedCost = (teamId: number, playerId: number): { salary: number; cbt: number } => {
   if (data.teams[teamId]?.players[playerId]) return { salary: 0, cbt: 0 };
-  const c = playerCost(playerId);
-  return { salary: c.salary, cbt: c.cbt };
+  return playerCost(playerId);
 };
 
 /** A team's 2027 payroll after roster moves, with luxury tax under the given settings. */
@@ -124,6 +120,8 @@ export const teamPayroll = (teamId: number, moves: RosterMoves = {}, s: CbtSetti
     // A removed player's contract leaves with him (traded or non-tendered); minimum-salary players
     // free up a minimum slot.
     const own = team?.players[id];
+    // A saved move can outlive a data refresh that already took him off the roster.
+    if (!own && !seasonData.rosters[teamId]?.includes(id)) continue;
     const salary = own?.salary ?? MIN_SALARY;
     const cbt = own?.cbt ?? MIN_SALARY;
     payroll -= salary;
@@ -138,5 +136,3 @@ export const teamPayroll = (teamId: number, moves: RosterMoves = {}, s: CbtSetti
   }
   return { payroll, cbtPayroll, delta, tax: luxuryTax(cbtPayroll, s), tier: cbtTier(cbtPayroll, s) };
 };
-
-export const payrollUpdatedAt = data.updatedAt;

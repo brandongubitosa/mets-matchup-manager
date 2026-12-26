@@ -1,35 +1,18 @@
 #!/usr/bin/env node
 // Refreshes src/data/freeAgents.json from the FanGraphs RosterResource free agent tracker.
-// FanGraphs blocks plain HTTP clients, so the page is fetched through String (usestring.ai).
 // Usage: node scripts/refresh-free-agents.mjs [season]
-// Optional: STRING_API_KEY env var (keyless works within String's free daily allowance).
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchPageData } from './lib/fangraphs.mjs';
+import { seasonArg } from './lib/season.mjs';
 
-// Default: next season during the offseason (October onward), otherwise the current season.
-const season = Number(process.argv[2]) || new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0);
+const season = seasonArg();
 const sourceUrl = `https://www.fangraphs.com/roster-resource/free-agent-tracker?season=${season}`;
 const outPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'freeAgents.json');
 
-const headers = { 'Content-Type': 'application/json' };
-if (process.env.STRING_API_KEY) headers.Authorization = `Bearer ${process.env.STRING_API_KEY}`;
-
-const res = await fetch('https://request.usestring.ai/v1/fetch', {
-  method: 'POST',
-  headers,
-  body: JSON.stringify({ url: sourceUrl, format: 'raw' }),
-});
-if (!res.ok) throw new Error(`String fetch failed: ${res.status} ${await res.text()}`);
-const html = await res.text();
-
-const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-if (!match) throw new Error('__NEXT_DATA__ not found; page layout may have changed');
-const queries = JSON.parse(match[1])?.props?.pageProps?.dehydratedState?.queries ?? [];
-const rows = queries
-  .map((q) => q?.state?.data)
-  .find((d) => Array.isArray(d) && d[0] && 'war_proj' in d[0]);
+const rows = (await fetchPageData(sourceUrl)).find((d) => Array.isArray(d) && d[0] && 'war_proj' in d[0]);
 if (!rows) throw new Error('Free agent rows not found in page data');
 
 const round = (n, d = 1) => (n == null ? null : Math.round(n * 10 ** d) / 10 ** d);

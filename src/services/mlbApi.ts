@@ -293,21 +293,20 @@ export const getTeamRoster = async (teamId: number): Promise<ApiResult<RosterPla
   );
 };
 
-export const getTeamPitchers = async (teamId: number): Promise<RosterPlayer[]> => {
+const filterRoster = async (
+  teamId: number,
+  include: (player: RosterPlayer) => boolean
+): Promise<ApiResult<RosterPlayer[]>> => {
   const result = await getTeamRoster(teamId);
-  if (!result.success) return [];
-
-  return result.data.filter(
-    (player) => player.position.type === 'Pitcher' || player.position.abbreviation === 'TWP'
-  );
+  return result.success ? { success: true, data: result.data.filter(include) } : result;
 };
 
-export const getTeamBatters = async (teamId: number): Promise<RosterPlayer[]> => {
-  const result = await getTeamRoster(teamId);
-  if (!result.success) return [];
+// Two-way players (TWP) appear in both lists.
+export const getTeamPitchers = (teamId: number) =>
+  filterRoster(teamId, (p) => p.position.type === 'Pitcher' || p.position.abbreviation === 'TWP');
 
-  return result.data.filter((player) => player.position.type !== 'Pitcher');
-};
+export const getTeamBatters = (teamId: number) =>
+  filterRoster(teamId, (p) => p.position.type !== 'Pitcher' || p.position.abbreviation === 'TWP');
 
 interface RawMatchupStats {
   gamesPlayed?: number;
@@ -1362,14 +1361,12 @@ export const getTeamBullpenFatigue = async (
 
     // Get the team's active pitching staff
     const pitcherResult = await getTeamPitchers(teamId);
-    if (pitcherResult.length === 0) {
-      return { success: false, error: 'Could not fetch pitching staff' };
-    }
+    if (!pitcherResult.success) return pitcherResult;
 
     // Exclude the known starter so we only show relievers
     const relievers = starterPitcherId
-      ? pitcherResult.filter((p) => p.id !== starterPitcherId)
-      : pitcherResult;
+      ? pitcherResult.data.filter((p) => p.id !== starterPitcherId)
+      : pitcherResult.data;
 
     // Fetch last 7 days of game logs for all relievers in parallel
     const gameLogResults = await Promise.all(
@@ -2069,7 +2066,7 @@ const buildTeamData = async (
   const batters: Array<{ id: number; fullName: string }> =
     lineup && lineup.length > 0
       ? lineup.map((p) => ({ id: p.playerId, fullName: p.fullName }))
-      : rosterResult.slice(0, 9);
+      : rosterResult.success ? rosterResult.data.slice(0, 9) : [];
   const pitcherData = pitcherResult && 'data' in pitcherResult && pitcherResult.success
     ? pitcherResult.data
     : null;
