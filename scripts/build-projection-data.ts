@@ -22,7 +22,7 @@ try {
 }
 
 console.log(`Building projection data for ${season}`);
-const data = await fetchSnapshot(season, { freeAgents, callUpOrgs: 'all', log: console.log });
+const data = await fetchSnapshot(season, { freeAgents, callUps: true, log: console.log });
 
 const outPath = join(root, 'src/data/projectionData.json');
 mkdirSync(dirname(outPath), { recursive: true });

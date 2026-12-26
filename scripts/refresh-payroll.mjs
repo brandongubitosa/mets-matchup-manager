@@ -37,11 +37,8 @@ const fetchTeam = async (slug) => {
     // Arbitration years list only a projected salary; pre-arb years list nothing (league minimum).
     const salary = year.Salary || year.ArbSalaryProjection || MIN_SALARY;
     players[id] = {
-      name: c.contractSummary.playerName,
       salary,
       cbt: year.TotalCBTHit || year.AAV || salary,
-      type: year.Type ?? c.contractSummary.ContractType ?? null,
-      estimate: Boolean(year.isEstimate || year.ArbSalaryProjection),
     };
   }
   const payroll = overall.estPayroll ?? overall.TotalPayroll;

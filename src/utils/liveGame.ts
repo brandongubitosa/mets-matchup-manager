@@ -22,8 +22,7 @@ export function isStatusFinal(status: GameStatusFields | undefined): boolean {
  * (e.g. games can be underway while some fields still read as Preview).
  */
 export function isGameInProgress(game: LiveGame): boolean {
-  const code = game.codedGameState;
-  return game.status.abstractGameState === 'Live' || code === 'I';
+  return game.status.abstractGameState === 'Live' || game.status.codedGameState === 'I';
 }
 
 export function isGameFinal(game: LiveGame): boolean {
@@ -62,7 +61,8 @@ export function buildGamePredictionRouteParams(
   const opponentTeamName =
     MLB_TEAMS[opponentTeamId]?.name ?? (isUserHome ? game.awayTeam.name : game.homeTeam.name);
 
-  const teamPitcherId = isUserHome    ? game.homeProbablePitcher?.id
+  const teamPitcherId = isUserHome
+    ? game.homeProbablePitcher?.id
     : game.awayProbablePitcher?.id;
   const opponentPitcherId = isUserHome
     ? game.awayProbablePitcher?.id

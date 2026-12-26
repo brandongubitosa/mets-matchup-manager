@@ -61,9 +61,6 @@ export const slimPitching = (season: number, s: Raw): PitchingLine => ({
   hbp: num(s.hitBatsmen ?? s.hitByPitch),
   so: num(s.strikeOuts),
   r: num(s.runs),
-  er: num(s.earnedRuns),
-  sv: num(s.saves),
-  hld: num(s.holds),
 });
 
 /** Adds numeric fields of b into a copy of a (season/age taken from a). */
@@ -154,7 +151,6 @@ export const buildPlayer = (
     bats: person.batSide?.code ?? null,
     throws: person.pitchHand?.code ?? null,
     position: person.primaryPosition?.abbreviation ?? '',
-    mlbDebut: person.mlbDebutDate ?? null,
     hitting: collapseSplits(mlb('hitting'), slimHitting),
     pitching: collapseSplits(mlb('pitching'), slimPitching),
     fielding: collapseFielding(mlb('fielding')),

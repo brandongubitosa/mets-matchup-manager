@@ -1,10 +1,8 @@
 import axios, { AxiosError } from 'axios';
 
-// Mock axios before importing the module
 jest.mock('axios', () => {
   const mockGet = jest.fn();
 
-  // Create a mock AxiosError class
   class MockAxiosError extends Error {
     isAxiosError = true;
     code?: string;
@@ -30,19 +28,16 @@ jest.mock('axios-retry', () => ({
   default: jest.fn(),
 }));
 
-// Get reference to mock function
 const mockGet = (axios as any).__mockGet;
 const MockAxiosError = (axios as any).AxiosError;
 
-// Import after mocking
 import {
   getTeamRoster,
   getTeamBatters,
   getTeamPitchers,
   getBatterVsPitcher,
-  getTodaysGame,
+  getTodaysGameForTeam,
   getPlayerDetails,
-  formatLocalDateYMD,
   predictGame,
 } from '../../services/mlbApi';
 import { __clearApiCacheForTests } from '../../services/apiCache';
@@ -51,13 +46,6 @@ describe('mlbApi', () => {
   beforeEach(() => {
     mockGet.mockReset();
     __clearApiCacheForTests();
-  });
-
-  describe('formatLocalDateYMD', () => {
-    it('formats local calendar date without UTC shift', () => {
-      const d = new Date(2026, 3, 7, 15, 30, 0);
-      expect(formatLocalDateYMD(d)).toBe('2026-04-07');
-    });
   });
 
   describe('getTeamRoster', () => {
@@ -133,30 +121,16 @@ describe('mlbApi', () => {
     });
   });
 
-  describe('getTeamBatters', () => {
-    it('filters out pitchers', async () => {
-      const mockRoster = {
-        roster: [
-          {
-            person: { id: 1, fullName: 'Batter One' },
-            jerseyNumber: '7',
-            position: { type: 'Outfielder', abbreviation: 'RF' },
-            status: { code: 'A' },
-          },
-          {
-            person: { id: 2, fullName: 'Pitcher One' },
-            jerseyNumber: '45',
-            position: { type: 'Pitcher', abbreviation: 'P' },
-            status: { code: 'A' },
-          },
-        ],
-      };
-
-      mockGet.mockResolvedValueOnce({ data: mockRoster });
-
-      const batters = await getTeamBatters(121);
-
-      expect(batters.success && batters.data.map((p) => p.fullName)).toEqual(['Batter One']);
+  describe('getTeamBatters and getTeamPitchers', () => {
+    it('splits the roster by position', async () => {
+      const player = (id: number, type: string) => ({
+        person: { id, fullName: `${type} ${id}` },
+        position: { type, abbreviation: type[0] },
+        status: { code: 'A' },
+      });
+      mockGet.mockResolvedValue({ data: { roster: [player(1, 'Outfielder'), player(2, 'Pitcher')] } });
+      const lists = await Promise.all([getTeamBatters(121), getTeamPitchers(121)]);
+      expect(lists.map((l) => l.success && l.data.map((p) => p.id))).toEqual([[1], [2]]);
     });
 
     it('lists two-way players as both batters and pitchers', async () => {
@@ -176,33 +150,6 @@ describe('mlbApi', () => {
       const batters = await getTeamBatters(121);
 
       expect(batters.success).toBe(false);
-    });
-  });
-
-  describe('getTeamPitchers', () => {
-    it('returns only pitchers', async () => {
-      const mockRoster = {
-        roster: [
-          {
-            person: { id: 1, fullName: 'Batter One' },
-            jerseyNumber: '7',
-            position: { type: 'Outfielder', abbreviation: 'RF' },
-            status: { code: 'A' },
-          },
-          {
-            person: { id: 2, fullName: 'Pitcher One' },
-            jerseyNumber: '45',
-            position: { type: 'Pitcher', abbreviation: 'P' },
-            status: { code: 'A' },
-          },
-        ],
-      };
-
-      mockGet.mockResolvedValueOnce({ data: mockRoster });
-
-      const pitchers = await getTeamPitchers(121);
-
-      expect(pitchers.success && pitchers.data.map((p) => p.fullName)).toEqual(['Pitcher One']);
     });
   });
 
@@ -306,7 +253,6 @@ describe('mlbApi', () => {
     });
 
     it('calculates stats correctly', async () => {
-      // Test stats calculation with known values
       mockGet
         .mockResolvedValueOnce({
           data: {
@@ -352,7 +298,7 @@ describe('mlbApi', () => {
     });
   });
 
-  describe('getTodaysGame', () => {
+  describe('getTodaysGameForTeam', () => {
     it('returns game info when scheduled', async () => {
       mockGet.mockResolvedValueOnce({
         data: {
@@ -369,7 +315,7 @@ describe('mlbApi', () => {
         },
       });
 
-      const result = await getTodaysGame();
+      const result = await getTodaysGameForTeam(121);
 
       expect(result.success).toBe(true);
       if (result.success) {
@@ -383,7 +329,7 @@ describe('mlbApi', () => {
         data: { dates: [] },
       });
 
-      const result = await getTodaysGame();
+      const result = await getTodaysGameForTeam(121);
 
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -396,7 +342,7 @@ describe('mlbApi', () => {
         data: { dates: [{ games: [] }] },
       });
 
-      const result = await getTodaysGame();
+      const result = await getTodaysGameForTeam(121);
 
       expect(result.success).toBe(false);
     });

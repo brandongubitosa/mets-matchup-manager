@@ -11,6 +11,7 @@ import {
   buildTeamRating,
   expectedRuns,
   gameWinProb,
+  leagueExponent,
   mulberry32,
   normal,
 } from './simulate.ts';
@@ -132,13 +133,8 @@ const playGame = (
   };
 };
 
-/** Top four starters in rotation order (by RA9), the usual postseason rotation. */
-const playoffRotation = (r: TeamRating) => {
-  const named = r.starters.filter((s) => s.name !== 'Replacement SP');
-  const fillIns = r.starters.filter((s) => s.name === 'Replacement SP');
-  const rotation = [...named, ...fillIns].slice(0, 4);
-  return rotation.length ? rotation : r.starters.slice(0, 1);
-};
+/** Top four starters in rotation order (by RA9, fill-ins last), the usual postseason rotation. */
+const playoffRotation = (r: TeamRating) => r.starters.slice(0, 4);
 
 /** Home games for the higher seed by game number: 2-2-1 (best of 5), 2-3-2 (best of 7), all (best of 3). */
 const higherSeedHome = (bestOf: number, game: number) =>
@@ -153,7 +149,7 @@ export const simulateOneSeason = (
 ): SeasonSimulation => {
   const rand = mulberry32(seed);
   const o = SIM_DEFAULTS;
-  const exponent = Math.pow(2 * (lg.runsPerTeam / 162), 0.287);
+  const exponent = leagueExponent(lg);
 
   // One true-talent draw per team for the season (some teams over- or under-perform their projection).
   const ratings = new Map<number, TeamRating>();
@@ -172,10 +168,9 @@ export const simulateOneSeason = (
   // Starters follow a rotation: each game goes to the starter furthest behind his share of starts,
   // so an ace pitches every fifth day and fill-ins appear at the rate of the innings they cover.
   const starts = new Map<number, number[]>();
-  const gamesPlayed = new Map<number, number>();
   const nextStarter = (teamId: number, r: TeamRating): StarterOption => {
     const counts = starts.get(teamId) ?? r.starters.map(() => 0);
-    const played = (gamesPlayed.get(teamId) ?? 0) + 1;
+    const played = counts.reduce((sum, n) => sum + n, 0) + 1;
     let best = 0;
     let bestDeficit = -Infinity;
     r.starters.forEach((st, i) => {
@@ -188,7 +183,6 @@ export const simulateOneSeason = (
     });
     counts[best]++;
     starts.set(teamId, counts);
-    gamesPlayed.set(teamId, played);
     return r.starters[best];
   };
 
@@ -237,7 +231,7 @@ export const simulateOneSeason = (
     const members = teams.filter((t) => t.league === league && rows.has(t.id)).map((t) => t.id);
     const divisions = [...new Set(members.map((id) => info.get(id)!.division))];
     const winners = divisions.map((d) => members.filter((id) => info.get(id)!.division === d).sort(rank)[0]).sort(rank);
-    const wildCards = members.filter((id) => !winners.includes(id)).sort(rank).slice(0, 3);
+    const wildCards = members.filter((id) => !winners.includes(id)).sort(rank).slice(0, o.playoffSpotsPerLeague - winners.length);
     [...winners, ...wildCards].forEach((teamId, i) => playoffSeeds.push({ teamId, seed: i + 1, league }));
   }
 

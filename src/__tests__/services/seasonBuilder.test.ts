@@ -26,6 +26,7 @@ describe('season builder candidates', () => {
 
   it('filters free agents by search and hitter/pitcher', () => {
     const pitchers = freeAgentCandidates(METS, {}, { pitchers: true });
+    expect(pitchers.length).toBeGreaterThan(10);
     expect(pitchers.every((c) => /P$/.test(c.position) || c.position === 'TWP')).toBe(true);
     const [first] = freeAgentCandidates(METS, {});
     const found = freeAgentCandidates(METS, {}, { query: first.name.slice(0, 5) });
@@ -58,6 +59,11 @@ describe('season builder candidates', () => {
 });
 
 describe('roster moves', () => {
+  const npbStar = {
+    key: 'fa-x', source: 'freeAgent' as const, mlbId: null, name: 'NPB Star', position: 'SP', age: 28, from: 'NPB',
+    war: 2, winsAdded: 2, cost: 0, fixedWar: { id: 'x', name: 'NPB Star', war: 2, isPitcher: true },
+  };
+
   it('signing the top free agent raises the projection by about the wins shown', () => {
     const [top] = freeAgentCandidates(METS, {}).sort((a, b) => b.winsAdded - a.winsAdded);
     const moves = acquire({}, top);
@@ -81,20 +87,13 @@ describe('roster moves', () => {
   });
 
   it('handles fixed-WAR signings', () => {
-    const moves = acquire({}, {
-      key: 'fa-x', source: 'freeAgent', mlbId: null, name: 'NPB Star', position: 'SP', age: 28, from: 'NPB',
-      war: 2, winsAdded: 2, cost: 0, fixedWar: { id: 'x', name: 'NPB Star', war: 2, isPitcher: true },
-    });
+    const moves = acquire({}, npbStar);
     expect(describeMoves(moves)).toEqual([{ kind: 'addFixed', id: 'x', name: 'NPB Star' }]);
     expect(removeFixedWar(moves, 'x').addFixedWar).toEqual([]);
   });
 
   it('does not duplicate a fixed-WAR signing', () => {
-    const c = {
-      key: 'fa-x', source: 'freeAgent' as const, mlbId: null, name: 'NPB Star', position: 'SP', age: 28, from: 'NPB',
-      war: 2, winsAdded: 2, cost: 0, fixedWar: { id: 'x', name: 'NPB Star', war: 2, isPitcher: true },
-    };
-    expect(acquire(acquire({}, c), c).addFixedWar).toHaveLength(1);
+    expect(acquire(acquire({}, npbStar), npbStar).addFixedWar).toHaveLength(1);
   });
 });
 

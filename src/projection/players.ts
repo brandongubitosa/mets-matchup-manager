@@ -332,9 +332,6 @@ export const projectPitcher = (p: ProjectionPlayer, lg: LeagueContext): PitcherP
   };
 };
 
-export const pitcherRunsAboveAverage = (pp: PitcherProjection, ip: number, lg: LeagueContext): number =>
-  ((lg.ra9 - pp.ra9) * ip) / 9;
-
 export const pitcherWar = (pp: PitcherProjection, ip: number, role: 'SP' | 'RP', lg: LeagueContext): number =>
   ((replacementRa9(role, lg) - pp.ra9) * ip) / 9 / lg.runsPerWin;
 

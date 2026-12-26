@@ -66,7 +66,7 @@ export const marginalWins = (
 export type { FixedWarPlayer, TeamProjection };
 
 export { buildLeagueContext } from './players.ts';
-export { simulateSeason, teamGameOutlook, summarizeOutlook, SIM_DEFAULTS } from './simulate.ts';
-export type { SeasonSimResult, TeamSimResult, GameOutlook, SimOptions } from './simulate.ts';
+export { simulateSeason, teamGameOutlook, summarizeOutlook } from './simulate.ts';
+export type { SeasonSimResult } from './simulate.ts';
 export { simulateOneSeason, describeFinish } from './seasonSim.ts';
-export type { SeasonSimulation, SimGame, SeriesResult, StandingRow, PlayoffSeed } from './seasonSim.ts';
+export type { SeasonSimulation, SeriesResult, StandingRow } from './seasonSim.ts';

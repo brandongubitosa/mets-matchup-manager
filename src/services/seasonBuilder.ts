@@ -3,7 +3,8 @@
 import type { ProjectionPlayer } from '../types/projection';
 import { leagueContextFor, marginalWins, type FixedWarPlayer, type RosterMoves } from '../projection';
 import { cachedHitter, cachedPitcher } from '../projection/team';
-import { playerRoles } from '../projection/players';
+import { LINEUP_SLOTS } from '../projection/constants';
+import { ageInSeason, playerRoles } from '../projection/players';
 import { getFreeAgents, seasonData, type FreeAgent } from './projectionData';
 import { MIN_SALARY, addedCost, playerCost } from './payroll';
 
@@ -23,7 +24,6 @@ export interface Candidate {
   /** Projected WAR in a full-time role from our model (or FanGraphs for unmatched free agents). */
   war: number | null;
   fangraphsWar?: number | null;
-  medianAav?: number | null;
   /** Wins added to the team if acquired now. */
   winsAdded: number;
   /** 2027 cost against the luxury tax: contract CBT hit, free agent median AAV, or the minimum. */
@@ -32,7 +32,10 @@ export interface Candidate {
   fixedWar?: { id: string; name: string; war: number; isPitcher: boolean };
 }
 
-const teamAbbr = (teamId: number) => seasonData.teams.find((t) => t.id === teamId)?.abbr ?? '';
+export const teamAbbr = (teamId: number) => seasonData.teams.find((t) => t.id === teamId)?.abbr ?? '';
+
+/** Catchers rest more: their share of a 600 PA season. */
+const CATCHER_SHARE = LINEUP_SLOTS.find((s) => s.pos === 'C')!.pa / 600;
 
 /**
  * Expected WAR as a regular from our model: hitters over 600 PA (catchers 480), pitchers over a
@@ -43,37 +46,61 @@ export const playerWar = (p: ProjectionPlayer): { war: number; position: string 
   const roles = playerRoles(p);
   const h = roles.hitter ? cachedHitter(p, lg) : null;
   const pit = roles.pitcher ? cachedPitcher(p, lg) : null;
-  const hitWar = h ? h.warPer600 * h.availability * (h.position === 'C' ? 0.8 : 1) : 0;
+  const hitWar = h ? h.warPer600 * h.availability * (h.position === 'C' ? CATCHER_SHARE : 1) : 0;
   const pitWar = pit ? pit.warPerRole * pit.availability : 0;
   if (h && pit) return { war: hitWar + pitWar, position: 'TWP' };
   if (pit) return { war: pitWar, position: pit.role };
   return { war: hitWar, position: h!.position };
 };
 
-const ageOf = (p: ProjectionPlayer) => {
-  if (!p.birthDate) return null;
-  return cachedHitter(p, leagueContextFor(seasonData)).age;
-};
-
 const isOnTeam = (teamId: number, moves: RosterMoves, playerId: number) =>
   (moves.add ?? []).includes(playerId) ||
   ((seasonData.rosters[teamId] ?? []).includes(playerId) && !(moves.remove ?? []).includes(playerId));
 
-/** Unsigned free agents, best first. Wins added computed for the first `limit`. */
+const nameFilter = (query = '') => {
+  const q = query.trim().toLowerCase();
+  return (name: string) => name.toLowerCase().includes(q);
+};
+
+const playerCandidate = (p: ProjectionPlayer, source: 'trade' | 'callUp', from: string, cost: number): Candidate => ({
+  key: `${source}-${p.id}`,
+  source,
+  mlbId: p.id,
+  name: p.name,
+  ...playerWar(p),
+  age: ageInSeason(p.birthDate, seasonData.season),
+  from,
+  winsAdded: 0,
+  cost,
+});
+
+/** Candidates shown per list. Wins added is computed only for these. */
+const LIST_LENGTH = 40;
+
+const best = (teamId: number, moves: RosterMoves, list: Candidate[]): Candidate[] =>
+  list
+    .sort((a, b) => (b.war ?? -9) - (a.war ?? -9))
+    .slice(0, LIST_LENGTH)
+    .map((c) => ({
+      ...c,
+      // Fixed-WAR signings add roughly one win per WAR.
+      winsAdded: c.mlbId != null ? marginalWins(seasonData, teamId, moves, c.mlbId) : (c.fixedWar?.war ?? 0),
+    }));
+
+/** Unsigned free agents, best first. */
 export const freeAgentCandidates = (
   teamId: number,
   moves: RosterMoves,
   opts: { query?: string; pitchers?: boolean; limit?: number } = {},
 ): Candidate[] => {
-  const q = opts.query?.trim().toLowerCase() ?? '';
+  const matches = nameFilter(opts.query);
   const signedHere = new Set((moves.addFixedWar ?? []).map((f) => f.id));
   const list = getFreeAgents({ unsignedOnly: true })
-    .filter((fa) => !q || fa.name.toLowerCase().includes(q))
+    .filter((fa) => matches(fa.name))
     .filter((fa) => opts.pitchers == null || fa.isPitcher === opts.pitchers)
     .filter((fa) => !(fa.mlbId != null && isOnTeam(teamId, moves, fa.mlbId)) && !signedHere.has(fa.fangraphsId))
     .map((fa) => toFreeAgentCandidate(fa));
-  list.sort((a, b) => (b.war ?? -9) - (a.war ?? -9));
-  return withWinsAdded(teamId, moves, list.slice(0, opts.limit ?? 40));
+  return best(teamId, moves, list);
 };
 
 const toFreeAgentCandidate = (fa: FreeAgent): Candidate => {
@@ -89,7 +116,6 @@ const toFreeAgentCandidate = (fa: FreeAgent): Candidate => {
     from: fa.prevTeam ?? '',
     war: ours ? ours.war : fa.warProj,
     fangraphsWar: fa.warProj,
-    medianAav: fa.medianAav,
     winsAdded: 0,
     cost: fa.medianAav ?? MIN_SALARY,
     fixedWar: p
@@ -104,30 +130,17 @@ export const tradeCandidates = (
   moves: RosterMoves,
   opts: { query?: string; limit?: number } = {},
 ): Candidate[] => {
-  const q = opts.query?.trim().toLowerCase() ?? '';
+  const matches = nameFilter(opts.query);
   const list: Candidate[] = [];
   for (const [otherId, ids] of Object.entries(seasonData.rosters)) {
     if (Number(otherId) === teamId) continue;
     for (const id of ids) {
       const p = seasonData.players[id];
-      if (!p || isOnTeam(teamId, moves, id) || (q && !p.name.toLowerCase().includes(q))) continue;
-      const { war, position } = playerWar(p);
-      list.push({
-        key: `tr-${id}`,
-        source: 'trade',
-        mlbId: id,
-        name: p.name,
-        position,
-        age: ageOf(p),
-        from: teamAbbr(Number(otherId)),
-        war,
-        winsAdded: 0,
-        cost: playerCost(id).cbt,
-      });
+      if (!p || isOnTeam(teamId, moves, id) || !matches(p.name)) continue;
+      list.push(playerCandidate(p, 'trade', teamAbbr(Number(otherId)), playerCost(id).cbt));
     }
   }
-  list.sort((a, b) => (b.war ?? -9) - (a.war ?? -9));
-  return withWinsAdded(teamId, moves, list.slice(0, opts.limit ?? 40));
+  return best(teamId, moves, list);
 };
 
 /** Organization minor leaguers not on the 40-man. */
@@ -136,38 +149,17 @@ export const callUpCandidates = (
   moves: RosterMoves,
   opts: { query?: string; limit?: number } = {},
 ): Candidate[] => {
-  const q = opts.query?.trim().toLowerCase() ?? '';
+  const matches = nameFilter(opts.query);
   // Search the whole organization before the display limit so lower-ranked prospects stay reachable.
   const list = (seasonData.callUps[teamId] ?? [])
     .map((id) => seasonData.players[id])
     .filter((p): p is ProjectionPlayer => !!p && !isOnTeam(teamId, moves, p.id))
-    .filter((p) => !q || p.name.toLowerCase().includes(q))
+    .filter((p) => matches(p.name))
     .map((p) => {
-      const { war, position } = playerWar(p);
       const lastLevel = [...p.milbHitting, ...p.milbPitching].sort((a, b) => b.season - a.season)[0]?.level ?? 'MiLB';
-      return {
-        key: `cu-${p.id}`,
-        source: 'callUp' as const,
-        mlbId: p.id,
-        name: p.name,
-        position,
-        age: ageOf(p),
-        from: lastLevel,
-        war,
-        winsAdded: 0,
-        cost: addedCost(teamId, p.id).cbt,
-      };
+      return playerCandidate(p, 'callUp', lastLevel, addedCost(teamId, p.id).cbt);
     });
-  list.sort((a, b) => (b.war ?? -9) - (a.war ?? -9));
-  return withWinsAdded(teamId, moves, list.slice(0, opts.limit ?? 40));
-};
-
-const withWinsAdded = (teamId: number, moves: RosterMoves, list: Candidate[]): Candidate[] => {
-  return list.map((c) => ({
-    ...c,
-    // Fixed-WAR signings add roughly one win per WAR.
-    winsAdded: c.mlbId != null ? marginalWins(seasonData, teamId, moves, c.mlbId) : (c.fixedWar?.war ?? 0),
-  }));
+  return best(teamId, moves, list);
 };
 
 /** Applies a candidate to a set of moves. */

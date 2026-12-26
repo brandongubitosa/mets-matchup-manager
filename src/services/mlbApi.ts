@@ -22,16 +22,22 @@ import {
   BatterSplitEntry,
   LiveGame,
   LineupPlayer,
+  LiveGameState,
+  MLBHittingStat,
   TeamStaffStats,
   BullpenPitcherStatus,
   TeamBullpenStatus,
+  TodaysGame,
 } from '../types';
-import { BALLPARK_INFO, METS_TEAM_ID } from '../constants';
+import { BALLPARK_INFO } from '../constants';
+import { formTag } from '../utils/form';
 import { isCalledOff, isGameFinal, isGameInProgress, isStatusFinal } from '../utils/liveGame';
 import { withCacheAndDedupe, invalidateCacheKey } from './apiCache';
 
 const BASE_URL = 'https://statsapi.mlb.com/api/v1';
 const API_TIMEOUT_MS = 10000;
+
+type MLBPerson = MLBPlayerResponse['people'][number];
 
 const api = axios.create({
   baseURL: BASE_URL,
@@ -52,14 +58,6 @@ axiosRetry(api, {
 /** Returned when the schedule has no game for the team on the requested calendar day. */
 export const NO_GAME_SCHEDULED_TODAY = 'No game scheduled today';
 
-/** Calendar YYYY-MM-DD in the user's local timezone (avoids UTC day-shift from `toISOString()`). */
-export const formatLocalDateYMD = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
 export function invalidateLiveScoresCache(): void {
   invalidateCacheKey(`liveScores:${mlbToday()}`);
 }
@@ -76,182 +74,37 @@ export function invalidateTeamRosterCache(teamId: number): void {
   invalidateCacheKey(`teamRoster:${teamId}`);
 }
 
-const parseLocalYMD = (ymd: string): Date => {
-  const [y, m, d] = ymd.split('-').map((x) => parseInt(x, 10));
-  return new Date(y, m - 1, d);
+// Rosters give only the full name.
+const splitName = (fullName: string, firstName?: string, lastName?: string) => {
+  const [first, ...rest] = fullName.split(' ');
+  return firstName && lastName ? { firstName, lastName } : { firstName: first, lastName: rest.join(' ') };
 };
 
-// Helper to parse player name - handles complex names like "J.D. Martinez" or "Fernando Tatis Jr."
-const parsePlayerName = (fullName: string, firstName?: string, lastName?: string): { firstName: string; lastName: string } => {
-  // Use API-provided names if available
-  if (firstName && lastName) {
-    return { firstName, lastName };
-  }
-  // Fallback to parsing fullName
-  const parts = fullName.split(' ');
-  return {
-    firstName: parts[0] || '',
-    lastName: parts.slice(1).join(' ') || '',
-  };
-};
+const toPlayer = (person: MLBPerson): Player => ({
+  id: person.id,
+  fullName: person.fullName,
+  firstName: person.firstName,
+  lastName: person.lastName,
+  primaryNumber: person.primaryNumber,
+  position: person.primaryPosition,
+  batSide: person.batSide,
+  pitchHand: person.pitchHand,
+});
 
-// Helper to format error messages
 const formatError = (error: unknown): string => {
   if (error instanceof AxiosError) {
-    if (error.code === 'ECONNABORTED') {
-      return 'Request timed out. Please try again.';
-    }
-    if (error.response?.status === 404) {
-      return 'Data not found.';
-    }
-    return `Network error: ${error.message}`;
+    if (error.code === 'ECONNABORTED') return 'Request timed out. Please try again.';
+    if (error.response?.status === 404) return 'Data not found.';
+    return error.message === 'Network Error' ? 'Check your connection.' : `Network error: ${error.message}`;
   }
   return 'An unexpected error occurred.';
-};
-
-export const getMetsRoster = async (): Promise<ApiResult<RosterPlayer[]>> => {
-  try {
-    const response = await api.get<MLBRosterResponse>(`/teams/${METS_TEAM_ID}/roster?rosterType=active`);
-    const roster = response.data?.roster ?? [];
-
-    return {
-      success: true,
-      data: roster.map((r) => {
-        const { firstName, lastName } = parsePlayerName(
-          r.person.fullName,
-          r.person.firstName,
-          r.person.lastName
-        );
-        return {
-          id: r.person.id,
-          fullName: r.person.fullName,
-          firstName,
-          lastName,
-          jerseyNumber: r.jerseyNumber,
-          position: r.position,
-          status: r.status,
-        };
-      }),
-    };
-  } catch (error) {
-    return { success: false, error: formatError(error) };
-  }
-};
-
-export const getMetsBatters = async (): Promise<RosterPlayer[]> => {
-  const result = await getMetsRoster();
-  if (!result.success) return [];
-
-  return result.data.filter(
-    (player) => player.position.type !== 'Pitcher' || player.position.abbreviation === 'TWP'
-  );
-};
-
-export const getMetsPitchers = async (): Promise<RosterPlayer[]> => {
-  const result = await getMetsRoster();
-  if (!result.success) return [];
-
-  return result.data.filter(
-    (player) => player.position.type === 'Pitcher' || player.position.abbreviation === 'TWP'
-  );
 };
 
 export const getPlayerDetails = async (playerId: number): Promise<ApiResult<Player>> => {
   try {
     const response = await api.get<MLBPlayerResponse>(`/people/${playerId}`);
-    const people = response.data?.people ?? [];
-
-    if (people.length === 0) {
-      return { success: false, error: 'Player not found' };
-    }
-
-    const person = people[0];
-    return {
-      success: true,
-      data: {
-        id: person.id,
-        fullName: person.fullName,
-        firstName: person.firstName,
-        lastName: person.lastName,
-        primaryNumber: person.primaryNumber,
-        position: person.primaryPosition,
-        batSide: person.batSide,
-        pitchHand: person.pitchHand,
-      },
-    };
-  } catch (error) {
-    return { success: false, error: formatError(error) };
-  }
-};
-
-export const searchPlayers = async (query: string, teamId?: number): Promise<ApiResult<Player[]>> => {
-  try {
-    let url = `/sports/1/players?search=${encodeURIComponent(query)}`;
-    if (teamId) {
-      url = `/teams/${teamId}/roster?rosterType=fullSeason`;
-    }
-
-    const response = await api.get(url);
-    const players = teamId ? response.data?.roster : response.data?.people;
-
-    if (!players) {
-      return { success: true, data: [] };
-    }
-
-    interface RosterItem {
-      person: {
-        id: number;
-        fullName: string;
-        firstName?: string;
-        lastName?: string;
-      };
-      position: {
-        code: string;
-        name: string;
-        type: string;
-        abbreviation: string;
-      };
-    }
-
-    interface PlayerItem {
-      id: number;
-      fullName: string;
-      firstName?: string;
-      lastName?: string;
-      primaryPosition: {
-        code: string;
-        name: string;
-        type: string;
-        abbreviation: string;
-      };
-    }
-
-    const filtered = teamId
-      ? (players as RosterItem[]).filter((r) =>
-          r.person.fullName.toLowerCase().includes(query.toLowerCase())
-        )
-      : players;
-
-    const result = (teamId ? filtered : players).slice(0, 20).map((p: RosterItem | PlayerItem) => {
-      const isRoster = 'person' in p;
-      const person = isRoster ? (p as RosterItem).person : (p as PlayerItem);
-      const position = isRoster ? (p as RosterItem).position : (p as PlayerItem).primaryPosition;
-      const { firstName, lastName } = parsePlayerName(
-        person.fullName,
-        person.firstName,
-        person.lastName
-      );
-
-      return {
-        id: person.id,
-        fullName: person.fullName,
-        firstName,
-        lastName,
-        position,
-      };
-    });
-
-    return { success: true, data: result };
+    const person = response.data?.people?.[0];
+    return person ? { success: true, data: toPlayer(person) } : { success: false, error: 'Player not found' };
   } catch (error) {
     return { success: false, error: formatError(error) };
   }
@@ -268,22 +121,14 @@ export const getTeamRoster = async (teamId: number): Promise<ApiResult<RosterPla
 
         return {
           success: true,
-          data: roster.map((r) => {
-            const { firstName, lastName } = parsePlayerName(
-              r.person.fullName,
-              r.person.firstName,
-              r.person.lastName
-            );
-            return {
-              id: r.person.id,
-              fullName: r.person.fullName,
-              firstName,
-              lastName,
-              jerseyNumber: r.jerseyNumber,
-              position: r.position,
-              status: r.status,
-            };
-          }),
+          data: roster.map(({ person, jerseyNumber, position, status }) => ({
+            id: person.id,
+            fullName: person.fullName,
+            ...splitName(person.fullName, person.firstName, person.lastName),
+            jerseyNumber,
+            position,
+            status,
+          })),
         };
       } catch (error) {
         return { success: false, error: formatError(error) };
@@ -308,52 +153,34 @@ export const getTeamPitchers = (teamId: number) =>
 export const getTeamBatters = (teamId: number) =>
   filterRoster(teamId, (p) => p.position.type !== 'Pitcher' || p.position.abbreviation === 'TWP');
 
-interface RawMatchupStats {
-  gamesPlayed?: number;
-  plateAppearances?: number;
-  atBats?: number;
-  hits?: number;
-  doubles?: number;
-  triples?: number;
-  homeRuns?: number;
-  rbi?: number;
-  baseOnBalls?: number;
-  strikeOuts?: number;
-  hitByPitch?: number;
-  sacFlies?: number;
-}
+const HITTING_COUNTS = [
+  'gamesPlayed',
+  'plateAppearances',
+  'atBats',
+  'hits',
+  'doubles',
+  'triples',
+  'homeRuns',
+  'rbi',
+  'baseOnBalls',
+  'hitByPitch',
+  'sacFlies',
+  'strikeOuts',
+] as const;
 
-/** Sum career vs-pitcher splits (same logic as prediction lineup H2H). */
-const combineVsPlayerTotalSplits = (
-  splits: Array<{ stat?: RawMatchupStats }>
-): RawMatchupStats | null => {
-  if (splits.length === 0) return null;
-  const combined = splits.reduce((acc, split) => {
-    const s = split.stat;
-    if (!s) return acc;
-    return {
-      atBats: (acc.atBats ?? 0) + (s.atBats ?? 0),
-      plateAppearances: (acc.plateAppearances ?? 0) + (s.plateAppearances ?? 0),
-      hits: (acc.hits ?? 0) + (s.hits ?? 0),
-      doubles: (acc.doubles ?? 0) + (s.doubles ?? 0),
-      triples: (acc.triples ?? 0) + (s.triples ?? 0),
-      homeRuns: (acc.homeRuns ?? 0) + (s.homeRuns ?? 0),
-      rbi: (acc.rbi ?? 0) + (s.rbi ?? 0),
-      baseOnBalls: (acc.baseOnBalls ?? 0) + (s.baseOnBalls ?? 0),
-      hitByPitch: (acc.hitByPitch ?? 0) + (s.hitByPitch ?? 0),
-      sacFlies: (acc.sacFlies ?? 0) + (s.sacFlies ?? 0),
-      strikeOuts: (acc.strikeOuts ?? 0) + (s.strikeOuts ?? 0),
-      gamesPlayed: (acc.gamesPlayed ?? 0) + (s.gamesPlayed ?? 0),
-    };
-  }, {} as RawMatchupStats);
-
-  const totalPa = combined.plateAppearances ?? 0;
-  const totalAb = combined.atBats ?? 0;
-  if (totalPa === 0 && totalAb === 0) return null;
-  return combined;
+const sumHitting = (lines: Array<MLBHittingStat | undefined>): MLBHittingStat => {
+  const total: MLBHittingStat = {};
+  for (const key of HITTING_COUNTS) total[key] = lines.reduce((sum, line) => sum + (line?.[key] ?? 0), 0);
+  return total;
 };
 
-const calculateStats = (stats: RawMatchupStats): MatchupStats => {
+/** Career line against one pitcher, summed over seasons. Null if they have never met. */
+const careerVsPitcher = (splits: Array<{ stat?: MLBHittingStat }>): MLBHittingStat | null => {
+  const total = sumHitting(splits.map((s) => s.stat));
+  return total.plateAppearances || total.atBats ? total : null;
+};
+
+const calculateStats = (stats: MLBHittingStat): MatchupStats => {
   const atBats = stats.atBats ?? 0;
   const hits = stats.hits ?? 0;
   const walks = stats.baseOnBalls ?? 0;
@@ -414,46 +241,14 @@ export const getBatterVsPitcher = async (
     }
 
     const matchupSplits = matchupResponse.data?.stats?.[0]?.splits ?? [];
-    const matchupCombined = combineVsPlayerTotalSplits(matchupSplits);
-    const matchupStats = matchupCombined ? calculateStats(matchupCombined) : null;
     const seasonStats = seasonResponse.data?.stats?.[0]?.splits?.[0]?.stat;
-
-    const emptyStats: MatchupStats = {
-      gamesPlayed: 0,
-      atBats: 0,
-      hits: 0,
-      doubles: 0,
-      triples: 0,
-      homeRuns: 0,
-      rbi: 0,
-      walks: 0,
-      strikeouts: 0,
-      avg: '.000',
-      obp: '.000',
-      slg: '.000',
-      ops: '.000',
-    };
 
     return {
       success: true,
       data: {
-        batter: {
-          id: batterData.id,
-          fullName: batterData.fullName,
-          firstName: batterData.firstName,
-          lastName: batterData.lastName,
-          position: batterData.primaryPosition,
-          batSide: batterData.batSide,
-        },
-        pitcher: {
-          id: pitcherData.id,
-          fullName: pitcherData.fullName,
-          firstName: pitcherData.firstName,
-          lastName: pitcherData.lastName,
-          position: pitcherData.primaryPosition,
-          pitchHand: pitcherData.pitchHand,
-        },
-        stats: matchupStats ?? emptyStats,
+        batter: toPlayer(batterData),
+        pitcher: toPlayer(pitcherData),
+        stats: calculateStats(careerVsPitcher(matchupSplits) ?? {}),
         seasonStats: seasonStats ? calculateStats(seasonStats) : undefined,
       },
     };
@@ -462,30 +257,7 @@ export const getBatterVsPitcher = async (
   }
 };
 
-// Get today's game for the default team (Mets)
-export const getTodaysGame = async (): Promise<ApiResult<{
-  gameId: number;
-  homeTeam: { id: number; name: string };
-  awayTeam: { id: number; name: string };
-  gameTime: string;
-}>> => {
-  return getTodaysGameForTeam(METS_TEAM_ID);
-};
-
-// Get today's game for any team (with probable pitchers via hydrate)
-export const getTodaysGameForTeam = async (teamId: number): Promise<ApiResult<{
-  gameId: number;
-  homeTeam: { id: number; name: string };
-  awayTeam: { id: number; name: string };
-  gameTime: string;
-  isHome: boolean;
-  opponent: { id: number; name: string };
-  probablePitcher?: { id: number; fullName: string };
-  myProbablePitcher?: { id: number; fullName: string; pitchHand?: string };
-  status: 'Preview' | 'Live' | 'Final' | 'Postponed' | 'Delayed' | 'Cancelled';
-  homeScore?: number;
-  awayScore?: number;
-}>> => {
+export const getTodaysGameForTeam = async (teamId: number): Promise<ApiResult<TodaysGame>> => {
   const today = mlbToday();
   return withCacheAndDedupe(
     `todaysGame:${teamId}:${today}`,
@@ -508,62 +280,39 @@ export const getTodaysGameForTeam = async (teamId: number): Promise<ApiResult<{
         const played = games.filter((g: ScheduledGame) => isStatusFinal(g.status));
         const game = games.find(inProgress) ?? games.find(upcoming) ?? played[played.length - 1] ?? games[0];
         const isHome = game.teams.home.team.id === teamId;
-        const opponent = isHome ? game.teams.away.team : game.teams.home.team;
-
-        const opposingTeamData = isHome ? game.teams.away : game.teams.home;
-        const myTeamData = isHome ? game.teams.home : game.teams.away;
-        const probablePitcherData = opposingTeamData?.probablePitcher;
-        const myProbablePitcherData = myTeamData?.probablePitcher;
+        const [mine, theirs] = isHome ? [game.teams.home, game.teams.away] : [game.teams.away, game.teams.home];
 
         const abstractState: string = game.status?.abstractGameState ?? 'Preview';
         const detailedState: string = game.status?.detailedState ?? '';
-        let status: 'Preview' | 'Live' | 'Final' | 'Postponed' | 'Delayed' | 'Cancelled';
+        let status: TodaysGame['status'] = 'Preview';
         if (isCalledOff(game.status)) {
           status = detailedState.startsWith('Cancel') ? 'Cancelled' : 'Postponed';
         } else if (detailedState.includes('Suspended')) {
           status = 'Delayed';
-        } else if (abstractState === 'Final') {
-          status = 'Final';
-        } else if (abstractState === 'Live') {
-          status = 'Live';
+        } else if (abstractState === 'Final' || abstractState === 'Live') {
+          status = abstractState;
         } else if (detailedState.includes('Delay')) {
           status = 'Delayed';
-        } else {
-          status = 'Preview';
         }
 
-        const homeScore = typeof game.teams.home.score === 'number' ? game.teams.home.score
-          : game.linescore?.teams?.home?.runs ?? undefined;
-        const awayScore = typeof game.teams.away.score === 'number' ? game.teams.away.score
-          : game.linescore?.teams?.away?.runs ?? undefined;
+        const team = (side: { team: { id: number; name: string } }) => ({ id: side.team.id, name: side.team.name });
+        const pitcher = (side: { probablePitcher?: { id: number; fullName: string } }) =>
+          side.probablePitcher && { id: side.probablePitcher.id, fullName: side.probablePitcher.fullName };
 
         return {
           success: true,
           data: {
             gameId: game.gamePk,
-            homeTeam: {
-              id: game.teams.home.team.id,
-              name: game.teams.home.team.name,
-            },
-            awayTeam: {
-              id: game.teams.away.team.id,
-              name: game.teams.away.team.name,
-            },
+            homeTeam: team(game.teams.home),
+            awayTeam: team(game.teams.away),
             gameTime: game.gameDate,
             isHome,
-            opponent: {
-              id: opponent.id,
-              name: opponent.name,
-            },
-            probablePitcher: probablePitcherData?.id
-              ? { id: probablePitcherData.id, fullName: probablePitcherData.fullName }
-              : undefined,
-            myProbablePitcher: myProbablePitcherData?.id
-              ? { id: myProbablePitcherData.id, fullName: myProbablePitcherData.fullName, pitchHand: myProbablePitcherData.pitchHand?.code as string | undefined }
-              : undefined,
+            opponent: team(theirs),
+            probablePitcher: pitcher(theirs),
+            myProbablePitcher: pitcher(mine),
             status,
-            homeScore,
-            awayScore,
+            homeScore: game.teams.home.score ?? game.linescore?.teams?.home?.runs,
+            awayScore: game.teams.away.score ?? game.linescore?.teams?.away?.runs,
           },
         };
       } catch (error) {
@@ -574,7 +323,7 @@ export const getTodaysGameForTeam = async (teamId: number): Promise<ApiResult<{
   );
 };
 
-// Get opposing starting pitcher for a game
+/** The opposing starter from the boxscore, for games with no probable pitcher announced. */
 export const getOpposingPitcherForTeam = async (gameId: number, teamId: number): Promise<ApiResult<Player>> => {
   return withCacheAndDedupe(
     `oppPitcher:${gameId}:${teamId}`,
@@ -605,41 +354,28 @@ export const getOpposingPitcherForTeam = async (gameId: number, teamId: number):
   );
 };
 
-// Legacy: Get opposing starting pitcher for today's game (Mets)
-export const getOpposingPitcher = async (gameId: number): Promise<ApiResult<Player>> => {
-  return getOpposingPitcherForTeam(gameId, METS_TEAM_ID);
-};
-
-// ─── Batter Splits ────────────────────────────────────────────────────────────
-
 export const getBatterSplits = async (
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<BatterSplitEntry[]>> => {
   try {
-    const yr = season ?? new Date().getFullYear();
+    const year = new Date().getFullYear();
     const response = await api.get(
-      `/people/${batterId}/stats?stats=statSplits&group=hitting&season=${yr}&sitCodes=vl,vr,h,a`
+      `/people/${batterId}/stats?stats=statSplits&group=hitting&season=${year}&sitCodes=vl,vr,h,a`
     );
 
     const splits: Array<{
       split?: { code?: string; description?: string };
-      stat?: {
-        atBats?: number; hits?: number; homeRuns?: number; rbi?: number;
-        strikeOuts?: number; baseOnBalls?: number; avg?: string;
-        obp?: string; slg?: string; ops?: string;
-      };
+      stat?: MLBHittingStat;
     }> = response.data?.stats?.[0]?.splits ?? [];
 
     if (splits.length === 0) {
       return { success: false, error: 'No split data available' };
     }
 
-    // Desired display order
-    const ORDER = ['h', 'a', 'vl', 'vr'];
+    const DISPLAY_ORDER = ['h', 'a', 'vl', 'vr'];
     const entries: BatterSplitEntry[] = splits
       .filter((s) => s.split?.code)
-      .sort((a, b) => ORDER.indexOf(a.split!.code!) - ORDER.indexOf(b.split!.code!))
+      .sort((a, b) => DISPLAY_ORDER.indexOf(a.split!.code!) - DISPLAY_ORDER.indexOf(b.split!.code!))
       .map((s) => ({
         code: s.split!.code!,
         description: s.split!.description ?? s.split!.code!,
@@ -661,160 +397,65 @@ export const getBatterSplits = async (
   }
 };
 
-// ─── Recent Form ─────────────────────────────────────────────────────────────
+type GameLogStat = MLBHittingStat & { earnedRuns?: number; inningsPitched?: string };
 
-interface RawGameLogStat {
-  hits?: number;
-  atBats?: number;
-  homeRuns?: number;
-  rbi?: number;
-  strikeOuts?: number;
-  baseOnBalls?: number;
-  doubles?: number;
-  triples?: number;
-  hitByPitch?: number;
-  sacFlies?: number;
-  // pitching
-  earnedRuns?: number;
-  inningsPitched?: string;
-  baseOnBallsAllowed?: number;
-  hitsAllowed?: number;
-}
+const aggregateBatterGames = (games: GameLogStat[]): RecentBatterStats => ({
+  ...calculateStats(sumHitting(games)),
+  games: games.length,
+});
 
-// Convert "5.1" IP notation (5 full innings + 1 out) to total outs
-const ipToOuts = (ip: string): number => {
-  const [full, partial] = ip.split('.').map(Number);
-  return (full || 0) * 3 + (partial || 0);
-};
-
-const outsToIp = (outs: number): string => {
-  const full = Math.floor(outs / 3);
-  const partial = outs % 3;
-  return partial === 0 ? `${full}.0` : `${full}.${partial}`;
-};
-
-const aggregateBatterGames = (games: RawGameLogStat[]): RecentBatterStats => {
-  const ab = games.reduce((s, g) => s + (g.atBats ?? 0), 0);
-  const h = games.reduce((s, g) => s + (g.hits ?? 0), 0);
-  const bb = games.reduce((s, g) => s + (g.baseOnBalls ?? 0), 0);
-  const hbp = games.reduce((s, g) => s + (g.hitByPitch ?? 0), 0);
-  const sf = games.reduce((s, g) => s + (g.sacFlies ?? 0), 0);
-  const d = games.reduce((s, g) => s + (g.doubles ?? 0), 0);
-  const t = games.reduce((s, g) => s + (g.triples ?? 0), 0);
-  const hr = games.reduce((s, g) => s + (g.homeRuns ?? 0), 0);
-  const tb = h + d + t * 2 + hr * 3;
-
-  const avg = ab > 0 ? (h / ab).toFixed(3).replace('0.', '.') : '.000';
-  const obpDenom = ab + bb + hbp + sf;
-  const obp = obpDenom > 0
-    ? ((h + bb + hbp) / obpDenom).toFixed(3).replace('0.', '.')
-    : '.000';
-  const slg = ab > 0 ? (tb / ab).toFixed(3).replace('0.', '.') : '.000';
-  const opsVal = (parseFloat(obp) + parseFloat(slg)).toFixed(3).replace('0.', '.');
+const aggregatePitcherGames = (games: GameLogStat[]): RecentPitcherStats => {
+  const sum = (value: (g: GameLogStat) => number | undefined) => games.reduce((total, g) => total + (value(g) ?? 0), 0);
+  const outs = Math.round(sum((g) => parseIPtoDecimal(g.inningsPitched ?? '0')) * 3);
+  const innings = outs / 3;
+  const earnedRuns = sum((g) => g.earnedRuns);
+  const walks = sum((g) => g.baseOnBalls);
+  const hits = sum((g) => g.hits);
 
   return {
     games: games.length,
-    atBats: ab,
-    hits: h,
-    homeRuns: hr,
-    rbi: games.reduce((s, g) => s + (g.rbi ?? 0), 0),
-    strikeouts: games.reduce((s, g) => s + (g.strikeOuts ?? 0), 0),
-    walks: bb,
-    avg,
-    obp,
-    slg,
-    ops: opsVal,
+    inningsPitched: `${Math.floor(outs / 3)}.${outs % 3}`,
+    earnedRuns,
+    strikeouts: sum((g) => g.strikeOuts),
+    walks,
+    hits,
+    era: innings > 0 ? ((earnedRuns / innings) * 9).toFixed(2) : NO_STAT,
+    whip: innings > 0 ? ((walks + hits) / innings).toFixed(2) : NO_STAT,
   };
 };
 
-const aggregatePitcherGames = (games: RawGameLogStat[]): RecentPitcherStats => {
-  const totalOuts = games.reduce((s, g) => s + ipToOuts(g.inningsPitched ?? '0.0'), 0);
-  const ip = outsToIp(totalOuts);
-  const er = games.reduce((s, g) => s + (g.earnedRuns ?? 0), 0);
-  const bb = games.reduce((s, g) => s + (g.baseOnBalls ?? 0), 0);
-  const h = games.reduce((s, g) => s + (g.hits ?? 0), 0);
-  const k = games.reduce((s, g) => s + (g.strikeOuts ?? 0), 0);
-
-  const ipFull = totalOuts / 3;
-  const era = ipFull > 0 ? ((er / ipFull) * 9).toFixed(2) : NO_STAT;
-  const whip = ipFull > 0 ? ((bb + h) / ipFull).toFixed(2) : NO_STAT;
-
-  return {
-    games: games.length,
-    inningsPitched: ip,
-    earnedRuns: er,
-    strikeouts: k,
-    walks: bb,
-    hits: h,
-    era,
-    whip,
-  };
+/** This season's games, newest first (MLB lists them oldest first). */
+const getGameLog = async (playerId: number, group: 'hitting' | 'pitching'): Promise<ApiResult<GameLogStat[]>> => {
+  try {
+    const response = await api.get(
+      `/people/${playerId}/stats?stats=gameLog&group=${group}&season=${new Date().getFullYear()}&gameType=R`
+    );
+    const splits: Array<{ stat: GameLogStat }> = response.data?.stats?.[0]?.splits ?? [];
+    if (splits.length === 0) return { success: false, error: 'No game log data available' };
+    return { success: true, data: splits.map((s) => s.stat).reverse() };
+  } catch (error) {
+    return { success: false, error: formatError(error) };
+  }
 };
 
 export const getBatterRecentForm = async (
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<{ l7: RecentBatterStats; l15: RecentBatterStats; l30: RecentBatterStats }>> => {
-  try {
-    const yr = season ?? new Date().getFullYear();
-    const response = await api.get(
-      `/people/${batterId}/stats?stats=gameLog&group=hitting&season=${yr}&gameType=R`
-    );
-
-    const splits: Array<{ stat: RawGameLogStat }> = response.data?.stats?.[0]?.splits ?? [];
-    if (splits.length === 0) {
-      return { success: false, error: 'No game log data available' };
-    }
-
-    // Most recent games are at the end of the array
-    const recent = [...splits].reverse();
-
-    return {
-      success: true,
-      data: {
-        l7: aggregateBatterGames(recent.slice(0, 7).map((s) => s.stat)),
-        l15: aggregateBatterGames(recent.slice(0, 15).map((s) => s.stat)),
-        l30: aggregateBatterGames(recent.slice(0, 30).map((s) => s.stat)),
-      },
-    };
-  } catch (error) {
-    return { success: false, error: formatError(error) };
-  }
+  const log = await getGameLog(batterId, 'hitting');
+  if (!log.success) return log;
+  const last = (n: number) => aggregateBatterGames(log.data.slice(0, n));
+  return { success: true, data: { l7: last(7), l15: last(15), l30: last(30) } };
 };
 
 export const getPitcherRecentForm = async (
-  pitcherId: number,
-  season?: number
+  pitcherId: number
 ): Promise<ApiResult<{ l3: RecentPitcherStats; l5: RecentPitcherStats; l10: RecentPitcherStats }>> => {
-  try {
-    const yr = season ?? new Date().getFullYear();
-    const response = await api.get(
-      `/people/${pitcherId}/stats?stats=gameLog&group=pitching&season=${yr}&gameType=R`
-    );
-
-    const splits: Array<{ stat: RawGameLogStat }> = response.data?.stats?.[0]?.splits ?? [];
-    if (splits.length === 0) {
-      return { success: false, error: 'No pitcher game log data available' };
-    }
-
-    const recent = [...splits].reverse();
-
-    return {
-      success: true,
-      data: {
-        l3: aggregatePitcherGames(recent.slice(0, 3).map((s) => s.stat)),
-        l5: aggregatePitcherGames(recent.slice(0, 5).map((s) => s.stat)),
-        l10: aggregatePitcherGames(recent.slice(0, 10).map((s) => s.stat)),
-      },
-    };
-  } catch (error) {
-    return { success: false, error: formatError(error) };
-  }
+  const log = await getGameLog(pitcherId, 'pitching');
+  if (!log.success) return log;
+  const last = (n: number) => aggregatePitcherGames(log.data.slice(0, n));
+  return { success: true, data: { l3: last(3), l5: last(5), l10: last(10) } };
 };
 
-// ─── Pitch Arsenal ───────────────────────────────────────────────────────────
-
-// Human-readable pitch names by Statcast code
 const PITCH_NAMES: Record<string, string> = {
   FF: '4-Seam Fastball',
   SI: 'Sinker',
@@ -838,29 +479,17 @@ interface RawArsenalSplit {
   stat?: {
     type?: { code?: string; description?: string };
     percentage?: number;
-    avgSpeed?: number;
     averageSpeed?: number;
-    avgSpin?: number;
-    strikeoutPercent?: number;
-    // batter-side fields
-    atBats?: number;
-    hits?: number;
-    avg?: string;
-    whiffs?: number;
-    swings?: number;
-    whiffPercent?: number;
   };
 }
 
 export const getPitcherArsenal = async (
-  pitcherId: number,
-  season?: number
+  pitcherId: number
 ): Promise<ApiResult<PitcherArsenalPitch[]>> => {
   try {
-    const yr = season ?? new Date().getFullYear();
-    const yearsToTry = season ? [season] : [yr, yr - 1];
+    const year = new Date().getFullYear();
     let splits: RawArsenalSplit[] = [];
-    for (const y of yearsToTry) {
+    for (const y of [year, year - 1]) {
       const response = await api.get(
         `/people/${pitcherId}/stats?stats=pitchArsenal&group=pitching&season=${y}`
       );
@@ -879,9 +508,7 @@ export const getPitcherArsenal = async (
           pitchCode: code,
           pitchName: PITCH_NAMES[code] ?? s.stat!.type!.description ?? code,
           usagePct: s.stat?.percentage ?? 0,
-          avgVelocity: s.stat?.avgSpeed ?? s.stat?.averageSpeed ?? 0,
-          avgSpin: s.stat?.avgSpin,
-          strikeoutPct: s.stat?.strikeoutPercent,
+          avgVelocity: s.stat?.averageSpeed ?? 0,
         };
       })
       .filter((p) => p.usagePct > 0)
@@ -1002,16 +629,15 @@ const aggregatePitchLogToPitchTypeStats = (splits: PitchLogSplitRow[]): PitchTyp
 };
 
 export const getBatterVsPitchType = async (
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<PitchTypeStats[]>> => {
   try {
-    const yr = season ?? new Date().getFullYear();
+    const year = new Date().getFullYear();
     const endDate = mlbToday();
-    const startDate = `${yr}-02-20`;
+    const startDate = `${year}-02-20`;
 
     const response = await api.get(
-      `/people/${batterId}/stats?stats=pitchLog&group=hitting&season=${yr}&gameType=R&startDate=${startDate}&endDate=${endDate}`,
+      `/people/${batterId}/stats?stats=pitchLog&group=hitting&season=${year}&gameType=R&startDate=${startDate}&endDate=${endDate}`,
       { timeout: PITCH_LOG_TIMEOUT_MS }
     );
 
@@ -1033,12 +659,11 @@ export const getBatterVsPitchType = async (
 
 export const getPitchArsenalMatchup = async (
   pitcherId: number,
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<PitchArsenalMatchup[]>> => {
   const [arsenalResult, batterResult] = await Promise.all([
-    getPitcherArsenal(pitcherId, season),
-    getBatterVsPitchType(batterId, season),
+    getPitcherArsenal(pitcherId),
+    getBatterVsPitchType(batterId),
   ]);
 
   if (!arsenalResult.success) {
@@ -1060,8 +685,6 @@ export const getPitchArsenalMatchup = async (
   return { success: true, data: matchups };
 };
 
-// ─── Spray Chart ─────────────────────────────────────────────────────────────
-
 export interface SprayChartData {
   leftField: number;
   leftCenterField: number;
@@ -1072,13 +695,12 @@ export interface SprayChartData {
 }
 
 export const getBatterSprayChart = async (
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<SprayChartData>> => {
   try {
-    const yr = season ?? new Date().getFullYear();
+    const year = new Date().getFullYear();
     const response = await api.get(
-      `/people/${batterId}/stats?stats=sprayChart&group=hitting&season=${yr}&gameType=R`
+      `/people/${batterId}/stats?stats=sprayChart&group=hitting&season=${year}&gameType=R`
     );
     const stat = response.data?.stats?.[0]?.splits?.[0]?.stat;
     if (!stat) {
@@ -1104,27 +726,23 @@ export const getBatterSprayChart = async (
   }
 };
 
-// ─── Hot Zone (Strike Zone Chart) ───────────────────────────────────────────
-
 export const getBatterHotZones = async (
-  batterId: number,
-  season?: number
+  batterId: number
 ): Promise<ApiResult<HotZone[]>> => {
   try {
-    const yr = season ?? new Date().getFullYear();
-    const yearsToTry = season ? [season] : [yr, yr - 1];
-    let result: Array<{ zone: string; value: string; color?: string; temp?: string }> = [];
+    const year = new Date().getFullYear();
+    let result: HotZone[] = [];
 
-    for (const y of yearsToTry) {
+    for (const y of [year, year - 1]) {
       const response = await api.get(
         `/people/${batterId}/stats?stats=hotColdZones&group=hitting&season=${y}`
       );
 
-      const splits: Array<{ stat?: { name?: string; zones?: Array<{ zone: string; value: string; color?: string; temp?: string }> } }> =
+      const splits: Array<{ stat?: { name?: string; zones?: HotZone[] } }> =
         response.data?.stats?.[0]?.splits ?? [];
       if (splits.length === 0) continue;
 
-      // The API returns multiple splits — one per metric. Find battingAverage.
+      // One split per metric.
       const avgSplit = splits.find((s) => s.stat?.name === 'battingAverage') ?? splits[0];
       const zones = avgSplit?.stat?.zones ?? [];
 
@@ -1140,19 +758,12 @@ export const getBatterHotZones = async (
 
     return {
       success: true,
-      data: result.map((z) => ({
-        zone: z.zone,
-        value: z.value ?? '0',
-        color: z.color,
-        temp: z.temp,
-      })),
+      data: result.map((z) => ({ zone: z.zone, value: z.value ?? '0' })),
     };
   } catch (error) {
     return { success: false, error: formatError(error) };
   }
 };
-
-// ─── Umpire Stats ─────────────────────────────────────────────────────────────
 
 export interface UmpireStats {
   name: string;
@@ -1165,7 +776,6 @@ export interface UmpireStats {
 
 export const getUmpireStats = async (gameId: number): Promise<ApiResult<UmpireStats>> => {
   try {
-    // Step 1: Get the home plate umpire from the MLB schedule API
     const scheduleRes = await api.get(
       `/schedule?gamePks=${gameId}&hydrate=officials`
     );
@@ -1178,7 +788,6 @@ export const getUmpireStats = async (gameId: number): Promise<ApiResult<UmpireSt
     }
     const umpireName = hpUmpire.official.fullName;
 
-    // Step 2: Fetch career stats from umpscorecards
     const umpRes = await axios.create({ timeout: 8000 }).get(
       'https://umpscorecards.com/api/umpires/',
       { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } }
@@ -1234,8 +843,6 @@ export const getUmpireStats = async (gameId: number): Promise<ApiResult<UmpireSt
     return { success: false, error: formatError(error) };
   }
 };
-
-// ─── Weather ─────────────────────────────────────────────────────────────────
 
 export interface GameWeather {
   tempF: number;
@@ -1314,7 +921,6 @@ export const getGameWeather = async (
     const precipProbability = hourly.precipitation_probability?.[hour] ?? 0;
     const windDirectionLabel = degToCompass(windDirectionDeg);
 
-    // Determine weather impact
     let impact: GameWeather['impact'] = 'neutral';
     let impactDetail = 'Neutral conditions';
 
@@ -1347,28 +953,19 @@ export const getGameWeather = async (
   }
 };
 
-// ─── Bullpen Fatigue ─────────────────────────────────────────────────────────
-
 export const getTeamBullpenFatigue = async (
   teamId: number,
   teamName: string,
-  starterPitcherId?: number,
-  asOfDate?: string
+  starterPitcherId?: number
 ): Promise<ApiResult<TeamBullpenStatus>> => {
   try {
-    const today = asOfDate ?? mlbToday();
-    const lookbackDate = dateNDaysAgo(7, today);
+    const today = mlbToday();
+    const lookbackDate = dateNDaysAgo(7);
 
-    // Get the team's active pitching staff
     const pitcherResult = await getTeamPitchers(teamId);
     if (!pitcherResult.success) return pitcherResult;
 
-    // Exclude the known starter so we only show relievers
-    const relievers = starterPitcherId
-      ? pitcherResult.data.filter((p) => p.id !== starterPitcherId)
-      : pitcherResult.data;
-
-    // Fetch last 7 days of game logs for all relievers in parallel
+    const relievers = pitcherResult.data.filter((p) => p.id !== starterPitcherId);
     const gameLogResults = await Promise.all(
       relievers.map((p) =>
         api
@@ -1388,87 +985,31 @@ export const getTeamBullpenFatigue = async (
       ({ splits }) => !splits.some((s: { stat?: { gamesStarted?: number } }) => (s.stat?.gamesStarted ?? 0) > 0)
     );
 
-    const pitcherStatuses: BullpenPitcherStatus[] = bullpen.map(({ pitcher, splits }) => {
-      if (splits.length === 0) {
-        return {
-          playerId: pitcher.id,
-          fullName: pitcher.fullName,
-          daysRest: 99,
-          consecutiveDays: 0,
-          status: 'available' as const,
-        };
-      }
-
-      // Splits are in ascending date order — last entry is most recent
-      const sortedSplits = [...splits].sort(
-        (a: { date: string }, b: { date: string }) =>
-          new Date(a.date).getTime() - new Date(b.date).getTime()
-      );
-      const lastSplit = sortedSplits[sortedSplits.length - 1];
-      const lastDate = new Date(lastSplit.date);
-      const todayDate = new Date(today);
-      const diffMs = todayDate.getTime() - lastDate.getTime();
-      const daysRest = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-      // Count consecutive days (working backwards from most recent)
-      let consecutiveDays = 1;
-      for (let i = sortedSplits.length - 2; i >= 0; i--) {
-        const prevDate = new Date(sortedSplits[i].date);
-        const currDate = new Date(sortedSplits[i + 1].date);
-        const daysDiff = Math.round(
-          (currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24)
-        );
-        if (daysDiff === 1) {
-          consecutiveDays++;
-        } else {
-          break;
-        }
-      }
-
-      const pitches = lastSplit.stat?.numberOfPitches ?? 0;
-      let status: 'available' | 'limited' | 'unavailable';
-      if (daysRest <= 1) {
-        status = 'unavailable';
-      } else if (daysRest === 2 || (daysRest <= 3 && pitches >= 25)) {
-        status = 'limited';
-      } else {
-        status = 'available';
-      }
-
+    const worked = bullpen.filter(({ splits }) => splits.length > 0);
+    const pitchers = worked.map(({ pitcher, splits }): BullpenPitcherStatus => {
+      const lastOuting = [...splits].sort((a: { date: string }, b: { date: string }) => b.date.localeCompare(a.date))[0];
+      const daysRest = Math.round((Date.parse(today) - Date.parse(lastOuting.date)) / 86_400_000);
+      const numberOfPitches = lastOuting.stat?.numberOfPitches ?? 0;
+      const limited = daysRest === 2 || (daysRest === 3 && numberOfPitches >= 25);
       return {
         playerId: pitcher.id,
         fullName: pitcher.fullName,
         daysRest,
-        lastAppearance: {
-          date: lastSplit.date,
-          inningsPitched: lastSplit.stat?.inningsPitched ?? '0.0',
-          numberOfPitches: pitches,
-          earnedRuns: lastSplit.stat?.earnedRuns ?? 0,
-        },
-        consecutiveDays,
-        status,
+        inningsPitched: lastOuting.stat?.inningsPitched ?? '0.0',
+        numberOfPitches,
+        status: daysRest <= 1 ? 'unavailable' : limited ? 'limited' : 'available',
       };
     });
-
-    // Sort: unavailable first, then limited, then available; within each group by daysRest asc
     const order = { unavailable: 0, limited: 1, available: 2 };
-    pitcherStatuses.sort((a, b) => {
-      const statusDiff = order[a.status] - order[b.status];
-      if (statusDiff !== 0) return statusDiff;
-      return a.daysRest - b.daysRest;
-    });
-
-    // Only include pitchers who have appeared in the last 7 days OR are known relievers
-    const usedPitchers = pitcherStatuses.filter((p) => p.daysRest < 99);
-    const unusedPitchers = pitcherStatuses.filter((p) => p.daysRest === 99);
+    pitchers.sort((a, b) => order[a.status] - order[b.status] || a.daysRest - b.daysRest);
 
     return {
       success: true,
       data: {
         teamId,
         teamName,
-        // Show used first (sorted by status/rest), then unused (fully fresh)
-        pitchers: [...usedPitchers, ...unusedPitchers],
+        pitchers,
+        restedCount: bullpen.length - worked.length,
         uncheckedCount: gameLogResults.length - loaded.length,
       },
     };
@@ -1476,8 +1017,6 @@ export const getTeamBullpenFatigue = async (
     return { success: false, error: formatError(error) };
   }
 };
-
-// ─── Live Scores ─────────────────────────────────────────────────────────────
 
 export const getLiveScores = async (): Promise<ApiResult<LiveGame[]>> => {
   const today = mlbToday();
@@ -1490,85 +1029,49 @@ export const getLiveScores = async (): Promise<ApiResult<LiveGame[]>> => {
           `/schedule?sportId=1&date=${today}&hydrate=linescore,team,probablePitcher`
         );
 
+        type Pitcher = { id: number; fullName: string };
+        type Side = { team: { id: number; name: string }; score?: number; probablePitcher?: Pitcher };
+        type Line = { runs?: number; hits?: number; errors?: number };
         interface ScheduleGame {
           gamePk: number;
           gameDate: string;
-          status: {
-            abstractGameState: string;
-            detailedState: string;
-            statusCode: string;
-            codedGameState?: string;
-          };
-          teams: {
-            home: {
-              team: { id: number; name: string };
-              score?: number;
-              probablePitcher?: { id: number; fullName: string };
-            };
-            away: {
-              team: { id: number; name: string };
-              score?: number;
-              probablePitcher?: { id: number; fullName: string };
-            };
-          };
+          status: LiveGame['status'];
+          teams: { home: Side; away: Side };
           linescore?: {
             currentInning?: number;
             currentInningOrdinal?: string;
             isTopInning?: boolean;
-            inningHalf?: string;
             outs?: number;
-            teams?: {
-              home?: { runs?: number; hits?: number; errors?: number };
-              away?: { runs?: number; hits?: number; errors?: number };
-            };
+            teams?: { home?: Line; away?: Line };
           };
         }
-
-        const parseInningHalf = (
-          ls: ScheduleGame['linescore']
-        ): 'top' | 'bottom' | null => {
-          if (!ls) return null;
-          if (ls.isTopInning === true) return 'top';
-          if (ls.isTopInning === false) return 'bottom';
-          const half = ls.inningHalf?.toLowerCase();
-          if (half === 'top') return 'top';
-          if (half === 'bottom') return 'bottom';
-          return null;
-        };
+        const team = ({ team: t }: Side) => ({ id: t.id, name: t.name });
+        const pitcher = ({ probablePitcher: p }: Side) => p && { id: p.id, fullName: p.fullName };
 
         const dates = response.data?.dates ?? [];
         const scheduleGames: ScheduleGame[] = dates.flatMap(
           (d: { games?: ScheduleGame[] }) => d.games ?? []
         );
-        if (scheduleGames.length === 0) {
-          return { success: true, data: [] };
-        }
-
         const games: LiveGame[] = scheduleGames.map((g) => {
           const ls = g.linescore;
           return {
             gamePk: g.gamePk,
             gameDate: g.gameDate,
-            codedGameState: g.status.codedGameState,
             status: g.status,
-            homeTeam: { id: g.teams.home.team.id, name: g.teams.home.team.name },
-            awayTeam: { id: g.teams.away.team.id, name: g.teams.away.team.name },
+            homeTeam: team(g.teams.home),
+            awayTeam: team(g.teams.away),
             homeScore: ls?.teams?.home?.runs ?? g.teams.home.score ?? 0,
             awayScore: ls?.teams?.away?.runs ?? g.teams.away.score ?? 0,
-            homeHits: ls?.teams?.home?.hits ?? 0,
-            awayHits: ls?.teams?.away?.hits ?? 0,
-            homeErrors: ls?.teams?.home?.errors ?? 0,
-            awayErrors: ls?.teams?.away?.errors ?? 0,
+            homeHits: ls?.teams?.home?.hits ?? null,
+            awayHits: ls?.teams?.away?.hits ?? null,
+            homeErrors: ls?.teams?.home?.errors ?? null,
+            awayErrors: ls?.teams?.away?.errors ?? null,
             currentInning: ls?.currentInning ?? null,
             currentInningOrdinal: ls?.currentInningOrdinal ?? null,
-            inningHalf: parseInningHalf(ls),
+            inningHalf: ls?.isTopInning == null ? null : ls.isTopInning ? 'top' : 'bottom',
             outs: ls?.outs ?? null,
-            homeProbablePitcher: g.teams.home.probablePitcher?.id
-              ? { id: g.teams.home.probablePitcher.id, fullName: g.teams.home.probablePitcher.fullName }
-              : undefined,
-            awayProbablePitcher: g.teams.away.probablePitcher?.id
-              ? { id: g.teams.away.probablePitcher.id, fullName: g.teams.away.probablePitcher.fullName }
-              : undefined,
+            homeProbablePitcher: pitcher(g.teams.home),
+            awayProbablePitcher: pitcher(g.teams.away),
           };
         });
 
@@ -1580,8 +1083,6 @@ export const getLiveScores = async (): Promise<ApiResult<LiveGame[]>> => {
     (r) => r.success
   );
 };
-
-// ─── Game Prediction ────────────────────────────────────────────────────────
 
 const calculatePitcherStats = (stats: Record<string, unknown>): PitcherSeasonStats => {
   const hr  = typeof stats.homeRuns   === 'number' ? stats.homeRuns   : 0;
@@ -1605,26 +1106,8 @@ const calculatePitcherStats = (stats: Record<string, unknown>): PitcherSeasonSta
     wins:          typeof stats.wins   === 'number' ? stats.wins   : undefined,
     losses:        typeof stats.losses === 'number' ? stats.losses : undefined,
     saves:         typeof stats.saves  === 'number' ? stats.saves  : undefined,
-    homeRuns:      hr > 0 ? hr : undefined,
-    hitByPitch:    hbp > 0 ? hbp : undefined,
     fip:           fipNum !== null && fipNum > 0 ? fipNum.toFixed(2) : undefined,
   };
-};
-
-const emptyHittingSeason: MatchupStats = {
-  gamesPlayed: 0,
-  atBats: 0,
-  hits: 0,
-  doubles: 0,
-  triples: 0,
-  homeRuns: 0,
-  rbi: 0,
-  walks: 0,
-  strikeouts: 0,
-  avg: '.000',
-  obp: '.000',
-  slg: '.000',
-  ops: '.000',
 };
 
 export const getBatterSeasonStats = async (
@@ -1646,17 +1129,8 @@ export const getBatterSeasonStats = async (
     return {
       success: true,
       data: {
-        player: {
-          id: personData.id,
-          fullName: personData.fullName,
-          firstName: personData.firstName,
-          lastName: personData.lastName,
-          primaryNumber: personData.primaryNumber,
-          position: personData.primaryPosition,
-          batSide: personData.batSide,
-          pitchHand: personData.pitchHand,
-        },
-        stats: raw ? calculateStats(raw as RawMatchupStats) : emptyHittingSeason,
+        player: toPlayer(personData),
+        stats: calculateStats(raw ?? {}),
       },
     };
   } catch (error) {
@@ -1681,14 +1155,7 @@ export const getPitcherSeasonStats = async (
     return {
       success: true,
       data: {
-        player: {
-          id: personData.id,
-          fullName: personData.fullName,
-          firstName: personData.firstName,
-          lastName: personData.lastName,
-          position: personData.primaryPosition,
-          pitchHand: personData.pitchHand,
-        },
+        player: toPlayer(personData),
         stats: statSplit
           ? calculatePitcherStats(statSplit)
           : { era: NO_STAT, whip: NO_STAT, strikeouts: 0, walks: 0, inningsPitched: '0.0', gamesStarted: 0 },
@@ -1740,7 +1207,7 @@ const PARK_FACTORS: Record<number, number> = {
 
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
-// Parse "123.2" IP notation → 123.667 decimal innings
+/** "123.2" means 123 innings and 2 outs. */
 export const parseIPtoDecimal = (ip: string): number => {
   const parts = (ip ?? '0').toString().split('.');
   const full   = parseInt(parts[0] ?? '0', 10) || 0;
@@ -1748,7 +1215,6 @@ export const parseIPtoDecimal = (ip: string): number => {
   return full + thirds / 3;
 };
 
-// YYYY-MM-DD string N calendar days ago in local time (optionally from a specific YYYY-MM-DD)
 /**
  * MLB's schedule date for "today". Uses Pacific time, so West Coast games still in progress after midnight
  * Eastern stay on the board, and the date is the same wherever the device is.
@@ -1764,10 +1230,10 @@ export const mlbToday = (now: Date = new Date()): string => {
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
-const dateNDaysAgo = (n: number, fromDate?: string): string => {
-  const base = parseLocalYMD(fromDate ?? mlbToday());
-  base.setDate(base.getDate() - n);
-  return formatLocalDateYMD(base);
+const dateNDaysAgo = (n: number): string => {
+  const date = new Date(`${mlbToday()}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - n);
+  return date.toISOString().slice(0, 10);
 };
 
 /**
@@ -1860,16 +1326,6 @@ const platoonMultiplier = (tag: BatterPredictionItem['platoonAdvantage']): numbe
   }
 };
 
-interface BatterFetchResult {
-  batterId: number;
-  fullName: string;
-  batSide?: { code: string; description: string };
-  seasonOPS: number;
-  h2hOPS: number;
-  h2hAtBats: number;
-}
-
-type MLBPerson = MLBPlayerResponse['people'][number];
 type HydratedBatter = MLBPerson & Partial<MLBStatsResponse>;
 
 /** Bio and season hitting line for a whole lineup in one request. Empty if it fails; callers fall back. */
@@ -1919,7 +1375,7 @@ const fetchBatterPredictionStats = async (
     const seasonStat = seasonRes.data?.stats?.[0]?.splits?.[0]?.stat;
     let seasonOPS = LEAGUE_AVG_OPS;
     if (seasonStat) {
-      const calc = calculateStats(seasonStat as Parameters<typeof calculateStats>[0]);
+      const calc = calculateStats(seasonStat);
       const ops  = parseFloat(calc.ops);
       if ((seasonStat.atBats ?? 0) > 0 && Number.isFinite(ops)) seasonOPS = ops;
     }
@@ -1930,7 +1386,7 @@ const fetchBatterPredictionStats = async (
     let recentOPS: number | undefined;
     let recentGames = 0;
     if (recentSplit?.stat) {
-      const calc = calculateStats(recentSplit.stat as Parameters<typeof calculateStats>[0]);
+      const calc = calculateStats(recentSplit.stat);
       const ops  = parseFloat(calc.ops);
       recentGames = recentSplit.stat.gamesPlayed ?? 0;
       if ((recentSplit.stat.atBats ?? 0) > 0 && recentGames >= 3 && Number.isFinite(ops)) recentOPS = ops;
@@ -1940,13 +1396,12 @@ const fetchBatterPredictionStats = async (
     let h2hOPS = 0;
     let h2hAtBats = 0;
     let h2hPlateAppearances = 0;
-    const h2hSeason: number | undefined = undefined;
     if (opposingPitcherId) {
       const res = await api.get<MLBStatsResponse>(
         `/people/${batter.id}/stats?stats=vsPlayerTotal&opposingPlayerId=${opposingPitcherId}&group=hitting`
       ).catch(() => null);
       const splits = (res as { data: MLBStatsResponse } | null)?.data?.stats?.[0]?.splits ?? [];
-      const combined = combineVsPlayerTotalSplits(splits);
+      const combined = careerVsPitcher(splits);
       if (combined) {
         h2hAtBats = combined.atBats ?? 0;
         h2hPlateAppearances = combined.plateAppearances ?? 0;
@@ -1985,7 +1440,6 @@ const fetchBatterPredictionStats = async (
       h2hOPS,
       h2hAtBats,
       h2hPlateAppearances,
-      h2hSeason,
       effectiveOPS,
       platoonAdvantage: tag,
     };
@@ -2004,8 +1458,7 @@ const fetchBatterPredictionStats = async (
   }
 };
 
-// PA weight per batting order slot based on expected plate appearances per 9-inning game.
-// Leadoff hitter bats most; positions 7-9 bat least. Only applied when actual lineup is known.
+// Share of plate appearances by batting order slot, relative to the average.
 const BATTING_ORDER_WEIGHTS = [1.07, 1.05, 1.04, 1.02, 1.00, 0.98, 0.96, 0.95, 0.93];
 
 const STANDINGS_TTL_MS = 5 * 60_000;
@@ -2017,7 +1470,6 @@ const getStandings = (year: number): Promise<{ records?: unknown }> =>
     return res.data ?? {};
   });
 
-// Fetch a team's last-10 record from standings to gauge recent momentum
 const getTeamLastTenRecord = async (teamId: number): Promise<{ wins: number; losses: number } | null> => {
   try {
     const year = new Date().getFullYear();
@@ -2045,46 +1497,39 @@ const buildTeamData = async (
   teamName: string,
   pitcherId: number | undefined,
   opposingPitcherId: number | undefined,
-  lineup?: LineupPlayer[]
+  lineup: LineupPlayer[]
 ): Promise<TeamPredictionData> => {
   const today   = mlbToday();
   const start21 = dateNDaysAgo(21);
 
   const [rosterResult, pitcherResult, pitcherRecentResult, staffResult] = await Promise.all([
     getTeamBatters(teamId),
-    pitcherId ? getPitcherSeasonStats(pitcherId) : Promise.resolve(null),
+    pitcherId ? getPitcherSeasonStats(pitcherId) : null,
     // Last 21 days (approx 4-5 starts) for pitcher recent ERA
     pitcherId
       ? api.get(
           `/people/${pitcherId}/stats?stats=byDateRange&group=pitching&startDate=${start21}&endDate=${today}&gameType=R`
         ).catch(() => null)
-      : Promise.resolve(null),
+      : null,
     getTeamPitchingStats(teamId),
   ]);
 
   // Use actual game lineup (batting order) if available, otherwise fall back to roster
   const batters: Array<{ id: number; fullName: string }> =
-    lineup && lineup.length > 0
+    lineup.length > 0
       ? lineup.map((p) => ({ id: p.playerId, fullName: p.fullName }))
       : rosterResult.success ? rosterResult.data.slice(0, 9) : [];
-  const pitcherData = pitcherResult && 'data' in pitcherResult && pitcherResult.success
-    ? pitcherResult.data
-    : null;
+  const pitcherData = pitcherResult?.success ? pitcherResult.data : null;
 
-  // Compute recent pitcher ERA from last 21 days
-  let pitcherRecentEra: string | undefined;
-  if (pitcherRecentResult) {
-    try {
-      const resStat = combinedSplit(
-        (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ team?: unknown; stat?: { era?: string; inningsPitched?: string } }> }> } })
-          ?.data?.stats?.[0]?.splits
-      )?.stat;
-      const era = resStat?.era;
-      if (era && parseIPtoDecimal(resStat?.inningsPitched ?? '0') > 0 && Number.isFinite(parseFloat(era))) {
-        pitcherRecentEra = era;
-      }
-    } catch { /* ignore */ }
-  }
+  const recentStat = combinedSplit(
+    pitcherRecentResult?.data?.stats?.[0]?.splits as
+      | Array<{ team?: unknown; stat?: { era?: string; inningsPitched?: string } }>
+      | undefined
+  )?.stat;
+  const pitcherRecentEra =
+    parseIPtoDecimal(recentStat?.inningsPitched ?? '0') > 0 && Number.isFinite(parseFloat(recentStat?.era ?? ''))
+      ? recentStat?.era
+      : undefined;
 
   const pitchHand = pitcherData?.player?.pitchHand?.code;
 
@@ -2093,20 +1538,10 @@ const buildTeamData = async (
     batters.map((b) => fetchBatterPredictionStats(b, opposingPitcherId, pitchHand, lineupBatch))
   );
 
-  // Weighted offensive score: give more credit to top-of-order slots that see more PAs.
-  // Only apply weights when we have the actual confirmed batting order (not a roster fallback).
-  const hasActualLineup = lineup && lineup.length > 0;
-  const offensiveScore = batterItems.length > 0
-    ? (() => {
-        let wSum = 0;
-        let wTotal = 0;
-        batterItems.forEach((b, i) => {
-          const w = hasActualLineup ? (BATTING_ORDER_WEIGHTS[i] ?? 1.0) : 1.0;
-          wSum   += b.effectiveOPS * w;
-          wTotal += w;
-        });
-        return wSum / wTotal;
-      })()
+  // Top-of-order slots see more plate appearances. A roster fallback has no order to weight by.
+  const weights = batterItems.map((_, i) => (lineup.length ? BATTING_ORDER_WEIGHTS[i] ?? 1 : 1));
+  const offensiveScore = batterItems.length
+    ? batterItems.reduce((sum, b, i) => sum + b.effectiveOPS * weights[i], 0) / weights.reduce((a, b) => a + b, 0)
     : LEAGUE_AVG_OPS;
 
   return {
@@ -2160,16 +1595,15 @@ export const getTeamPitchingStats = async (teamId: number): Promise<TeamStaffSta
     ]);
     const pitchSplit = pitchRes.data?.stats?.[0]?.splits?.[0]?.stat;
     if (!pitchSplit) return null;
-    const hitSplit = (hitRes as { data: { stats?: Array<{ splits?: Array<{ stat?: Record<string, unknown> }> }> } } | null)
-      ?.data?.stats?.[0]?.splits?.[0]?.stat;
-    const games = (pitchSplit.gamesPlayed as number) ?? (hitSplit?.gamesPlayed as number) ?? 1;
+    const hitSplit = hitRes?.data?.stats?.[0]?.splits?.[0]?.stat;
+    const games = pitchSplit.gamesPlayed ?? hitSplit?.gamesPlayed ?? 1;
     return {
-      era:         pitchSplit.era         ?? '0.00',
-      whip:        pitchSplit.whip        ?? '0.00',
+      era:         formatRate(pitchSplit.era),
+      whip:        formatRate(pitchSplit.whip),
       strikeouts:  pitchSplit.strikeOuts  ?? 0,
       walks:       pitchSplit.baseOnBalls ?? 0,
-      raPerGame:   games > 0 ? ((pitchSplit.runs as number) ?? 0) / games : undefined,
-      rsPerGame:   hitSplit && games > 0 ? ((hitSplit.runs as number) ?? 0) / games : undefined,
+      raPerGame:   games > 0 ? (pitchSplit.runs ?? 0) / games : undefined,
+      rsPerGame:   hitSplit && games > 0 ? (hitSplit.runs ?? 0) / games : undefined,
     };
   } catch {
     return null;
@@ -2188,27 +1622,21 @@ export const predictGame = async (params: {
   try {
     const { homeTeamId, homeTeamName, awayTeamId, awayTeamName, homePitcherId, awayPitcherId, gameId } = params;
 
-    // Fetch game lineup, live scores, and last-10 records in parallel
     const [gameLineup, liveScoresResult, homeLast10, awayLast10] = await Promise.all([
-      gameId ? getGameLineup(gameId) : Promise.resolve({ home: [], away: [] }),
-      getLiveScores().catch(() => ({ success: false as const, error: '' })),
-      getTeamLastTenRecord(homeTeamId).catch(() => null),
-      getTeamLastTenRecord(awayTeamId).catch(() => null),
+      gameId ? getGameLineup(gameId) : { home: [], away: [] },
+      getLiveScores(),
+      getTeamLastTenRecord(homeTeamId),
+      getTeamLastTenRecord(awayTeamId),
     ]);
 
-    const homeLineup = gameLineup.home.length > 0 ? gameLineup.home : undefined;
-    const awayLineup = gameLineup.away.length > 0 ? gameLineup.away : undefined;
-
-    // Fetch team data in parallel, using actual lineup order when available
     const [homeData, awayData] = await Promise.all([
-      buildTeamData(homeTeamId, homeTeamName, homePitcherId, awayPitcherId, homeLineup),
-      buildTeamData(awayTeamId, awayTeamName, awayPitcherId, homePitcherId, awayLineup),
+      buildTeamData(homeTeamId, homeTeamName, homePitcherId, awayPitcherId, gameLineup.home),
+      buildTeamData(awayTeamId, awayTeamName, awayPitcherId, homePitcherId, gameLineup.away),
     ]);
 
-    // ── Park factor (home team's park) ────────────────────────────────────────
     const parkFactor = PARK_FACTORS[homeTeamId] ?? 1.0;
 
-    // ── Pitcher quality factors (ERA + WHIP + K/9, blended with recent) ───────
+    // Pitcher quality factors (ERA + WHIP + K/9, blended with recent)
     // In hitter-friendly parks pitcher factors are compressed (more run variance)
     const parkCompression = 1 / Math.sqrt(parkFactor);
     const rawHomeStarterPF = homeData.pitcherStats
@@ -2219,11 +1647,9 @@ export const predictGame = async (params: {
       : 1.0;
 
     // Bullpen factor: invert staff ERA relative to league average (lower ERA → higher factor)
-    const staffFactor = (stats: import('../types').TeamStaffStats | null | undefined) => {
-      if (!stats) return 1.0;
-      const era = parseFloat(stats.era);
-      if (!era || era <= 0) return 1.0;
-      return clamp(LEAGUE_AVG_ERA / era, 0.80, 1.25);
+    const staffFactor = (stats: TeamStaffStats | null) => {
+      const era = parseFloat(stats?.era ?? '');
+      return era > 0 ? clamp(LEAGUE_AVG_ERA / era, 0.80, 1.25) : 1.0;
     };
     const homeBullpenPF = staffFactor(homeData.staffStats);
     const awayBullpenPF = staffFactor(awayData.staffStats);
@@ -2236,7 +1662,7 @@ export const predictGame = async (params: {
     const homePitcherFactor = 1 + (rawHomePF - 1) * parkCompression;
     const awayPitcherFactor = 1 + (rawAwayPF - 1) * parkCompression;
 
-    // ── Expected run ratio → base win probability (75% of final) ────────────────
+    // Expected run ratio → base win probability (75% of final)
     // Pitcher factors are higher for better pitchers, so they divide the opposing offense.
     const homeRunExp      = homeData.offensiveScore * parkFactor / awayPitcherFactor;
     const awayRunExp      = awayData.offensiveScore * parkFactor / homePitcherFactor;
@@ -2244,7 +1670,7 @@ export const predictGame = async (params: {
     const runModelProb    = runTotal > 0 ? homeRunExp / runTotal : 0.5;
     const runModelProbHFA = clamp(runModelProb * 0.95 + 0.05, 0.01, 0.99); // +5% HFA
 
-    // ── Pythagorean win expectation (20% of final) ───────────────────────────
+    // Pythagorean win expectation (20% of final)
     // RS^1.83 / (RS^1.83 + RA^1.83) per team, then normalised head-to-head
     const homeRS = homeData.staffStats?.rsPerGame ?? 0;
     const homeRA = homeData.staffStats?.raPerGame ?? 0;
@@ -2260,7 +1686,7 @@ export const predictGame = async (params: {
     const pythProbHome = clamp(homePyth / (homePyth + awayPyth), 0.25, 0.75);
     const hasPythData  = homeRS > 0 && homeRA > 0 && awayRS > 0 && awayRA > 0;
 
-    // ── Team momentum — last 10 games (5% of final when available) ───────────
+    // Team momentum — last 10 games (5% of final when available)
     const momentumFactor = (record: { wins: number; losses: number } | null): number => {
       if (!record) return 1.0;
       const total10 = record.wins + record.losses;
@@ -2271,13 +1697,9 @@ export const predictGame = async (params: {
     const homeMomentum = momentumFactor(homeLast10);
     const awayMomentum = momentumFactor(awayLast10);
     // Convert to a head-to-head probability adjustment
-    const momentumProbHome = clamp(
-      (homeMomentum / (homeMomentum + awayMomentum)),
-      0.35, 0.65
-    );
+    const momentumProbHome = homeMomentum / (homeMomentum + awayMomentum);
     const hasMomentumData  = homeLast10 !== null && awayLast10 !== null;
 
-    // ── Blend components ─────────────────────────────────────────────────────
     // Run model 75%, Pythagorean 20%, momentum 5% (fall back to run model if data missing)
     const pythWeight     = hasPythData     ? 0.20 : 0;
     const momentumWeight = hasMomentumData ? 0.05 : 0;
@@ -2289,10 +1711,9 @@ export const predictGame = async (params: {
       0.01, 0.99
     );
 
-    // ── Live game adjustment ──────────────────────────────────────────────────
     let finalProb       = preGameProb;
     let isLive          = false;
-    let liveGameState: import('../types').LiveGameState | undefined;
+    let liveGameState: LiveGameState | undefined;
 
     if (liveScoresResult.success) {
       const liveGame = liveScoresResult.data.find(
@@ -2345,7 +1766,6 @@ export const predictGame = async (params: {
     const canRecord = !!scheduled && !isGameFinal(scheduled) && !isCalledOff(scheduled.status) && !missingData;
     const confidence = Math.abs(finalProb - 0.5) * 2;
 
-    // ── Key factors ───────────────────────────────────────────────────────────
     const keyFactors: string[] = [];
 
     // Live game state (highest priority when active)
@@ -2364,7 +1784,6 @@ export const predictGame = async (params: {
       }
     }
 
-    // Park factor
     if (parkFactor >= 1.04) {
       keyFactors.push(
         `Hitter-friendly park (factor ${parkFactor.toFixed(2)}) — expect elevated run scoring`
@@ -2414,37 +1833,23 @@ export const predictGame = async (params: {
     }
 
     // Recent pitcher form (if notably better/worse than season ERA)
-    if (homeData.pitcherStats && homeData.pitcherRecentEra) {
-      const seasonEra = parseFloat(homeData.pitcherStats.era);
-      const recentEra = parseFloat(homeData.pitcherRecentEra);
-      if (recentEra < seasonEra - 0.75) {
-        keyFactors.push(`${homeTeamName}'s starter is in recent good form (last 3 wks ERA: ${homeData.pitcherRecentEra})`);
-      } else if (recentEra > seasonEra + 0.75) {
-        keyFactors.push(`${homeTeamName}'s starter has struggled recently (last 3 wks ERA: ${homeData.pitcherRecentEra})`);
-      }
-    }
-    if (awayData.pitcherStats && awayData.pitcherRecentEra) {
-      const seasonEra = parseFloat(awayData.pitcherStats.era);
-      const recentEra = parseFloat(awayData.pitcherRecentEra);
-      if (recentEra < seasonEra - 0.75) {
-        keyFactors.push(`${awayTeamName}'s starter is in recent good form (last 3 wks ERA: ${awayData.pitcherRecentEra})`);
-      } else if (recentEra > seasonEra + 0.75) {
-        keyFactors.push(`${awayTeamName}'s starter has struggled recently (last 3 wks ERA: ${awayData.pitcherRecentEra})`);
+    for (const { teamName, pitcherStats, pitcherRecentEra } of [homeData, awayData]) {
+      if (!pitcherStats || !pitcherRecentEra) continue;
+      const change = parseFloat(pitcherRecentEra) - parseFloat(pitcherStats.era);
+      if (change < -0.75) {
+        keyFactors.push(`${teamName}'s starter is in recent good form (last 3 wks ERA: ${pitcherRecentEra})`);
+      } else if (change > 0.75) {
+        keyFactors.push(`${teamName}'s starter has struggled recently (last 3 wks ERA: ${pitcherRecentEra})`);
       }
     }
 
-    // Recent batter form — count batters running hot (recentOPS > seasonOPS + 0.05)
-    const homeHot  = homeData.batters.filter((b) => (b.recentOPS ?? 0) > b.seasonOPS + 0.050).length;
-    const homeCold = homeData.batters.filter((b) => b.recentOPS !== undefined && b.recentOPS < b.seasonOPS - 0.050).length;
-    const awayHot  = awayData.batters.filter((b) => (b.recentOPS ?? 0) > b.seasonOPS + 0.050).length;
-    const awayCold = awayData.batters.filter((b) => b.recentOPS !== undefined && b.recentOPS < b.seasonOPS - 0.050).length;
+    for (const { teamName, batters } of [homeData, awayData]) {
+      const hot = batters.filter((b) => formTag(b) === 'hot').length;
+      const cold = batters.filter((b) => formTag(b) === 'cold').length;
+      if (hot >= 3) keyFactors.push(`${teamName} lineup is running hot — ${hot} batters above their season pace (last 15 days)`);
+      if (cold >= 3) keyFactors.push(`${teamName} lineup is in a slump — ${cold} batters below their season pace (last 15 days)`);
+    }
 
-    if (homeHot >= 3) keyFactors.push(`${homeTeamName} lineup is running hot — ${homeHot} batters above their season pace (last 15 days)`);
-    if (homeCold >= 3) keyFactors.push(`${homeTeamName} lineup is in a slump — ${homeCold} batters below their season pace (last 15 days)`);
-    if (awayHot >= 3)  keyFactors.push(`${awayTeamName} lineup is running hot — ${awayHot} batters above their season pace (last 15 days)`);
-    if (awayCold >= 3) keyFactors.push(`${awayTeamName} lineup is in a slump — ${awayCold} batters below their season pace (last 15 days)`);
-
-    // Platoon advantages
     const homeAdvCount = homeData.batters.filter((b) => b.platoonAdvantage === 'advantage').length;
     const awayAdvCount = awayData.batters.filter((b) => b.platoonAdvantage === 'advantage').length;
     if (homeAdvCount > awayAdvCount + 1) {
@@ -2453,14 +1858,12 @@ export const predictGame = async (params: {
       keyFactors.push(`${awayTeamName} has ${awayAdvCount} platoon matchup advantages vs the opposing starter`);
     }
 
-    // Head-to-head history
     const homeH2H = homeData.batters.filter((b) => b.h2hAtBats >= 5).length;
     const awayH2H = awayData.batters.filter((b) => b.h2hAtBats >= 5).length;
     if (homeH2H + awayH2H > 0) {
       keyFactors.push(`${homeH2H + awayH2H} batters have significant head-to-head history vs today's starter`);
     }
 
-    // Lineup strength
     if (homeData.offensiveScore > awayData.offensiveScore + 0.05) {
       keyFactors.push(`${homeTeamName}'s lineup projects stronger against this pitching`);
     } else if (awayData.offensiveScore > homeData.offensiveScore + 0.05) {
@@ -2485,7 +1888,6 @@ export const predictGame = async (params: {
       }
     }
 
-    // Team momentum (last 10 games)
     if (hasMomentumData && homeLast10 && awayLast10) {
       const homeL10Wins = homeLast10.wins;
       const awayL10Wins = awayLast10.wins;
@@ -2501,22 +1903,13 @@ export const predictGame = async (params: {
     }
 
     // FIP vs ERA note (surface when FIP meaningfully diverges from ERA — signals luck)
-    if (homeData.pitcherStats?.fip) {
-      const era = parseFloat(homeData.pitcherStats.era);
-      const fip = parseFloat(homeData.pitcherStats.fip);
-      if (era < fip - 0.60) {
-        keyFactors.push(`${homeTeamName}'s starter's ERA (${homeData.pitcherStats.era}) may be unsustainably low — FIP is ${homeData.pitcherStats.fip}`);
-      } else if (fip < era - 0.60) {
-        keyFactors.push(`${homeTeamName}'s starter pitching better than ERA suggests — FIP is ${homeData.pitcherStats.fip} vs ERA ${homeData.pitcherStats.era}`);
-      }
-    }
-    if (awayData.pitcherStats?.fip) {
-      const era = parseFloat(awayData.pitcherStats.era);
-      const fip = parseFloat(awayData.pitcherStats.fip);
-      if (era < fip - 0.60) {
-        keyFactors.push(`${awayTeamName}'s starter's ERA (${awayData.pitcherStats.era}) may be unsustainably low — FIP is ${awayData.pitcherStats.fip}`);
-      } else if (fip < era - 0.60) {
-        keyFactors.push(`${awayTeamName}'s starter pitching better than ERA suggests — FIP is ${awayData.pitcherStats.fip} vs ERA ${awayData.pitcherStats.era}`);
+    for (const { teamName, pitcherStats } of [homeData, awayData]) {
+      if (!pitcherStats?.fip) continue;
+      const { era, fip } = pitcherStats;
+      if (parseFloat(era) < parseFloat(fip) - 0.60) {
+        keyFactors.push(`${teamName}'s starter's ERA (${era}) may be unsustainably low — FIP is ${fip}`);
+      } else if (parseFloat(fip) < parseFloat(era) - 0.60) {
+        keyFactors.push(`${teamName}'s starter pitching better than ERA suggests — FIP is ${fip} vs ERA ${era}`);
       }
     }
 
