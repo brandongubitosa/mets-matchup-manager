@@ -484,4 +484,50 @@ describe('mlbApi', () => {
       expect(fallback).toEqual(batched);
     });
   });
+
+  describe('predictGame recent form', () => {
+    const line = (gamesPlayed: number, hits: number) => ({ gamesPlayed, atBats: gamesPlayed * 4, hits });
+    const season = line(100, 100); // .250/.250
+    const oneTeam = { team: { id: 9 }, stat: { ...line(4, 0), era: '9.00' } };
+    const total = { stat: { ...line(10, 20), era: '2.50' } }; // .500/.500
+
+    const run = async (recentSplits: object[]) => {
+      mockGet.mockImplementation(async (url: string) => {
+        const person = { id: 101, fullName: 'Batter', batSide: { code: 'R', description: 'Right' } };
+        if (/^\/teams\/\d+\/roster/.test(url)) {
+          return { data: { roster: [{ person, position: { code: '7', name: 'Outfielder', type: 'Outfielder', abbreviation: 'LF' } }] } };
+        }
+        if (url.startsWith('/people?personIds=')) {
+          return { data: { people: [{ ...person, stats: [{ splits: [{ stat: season }] }] }] } };
+        }
+        if (url.includes('startDate=') && url.includes('/stats?')) {
+          // Like the real API: only byDateRange honours the dates.
+          const splits = url.includes('stats=byDateRange') ? recentSplits : [{ stat: { ...season, era: '4.00' } }];
+          return { data: { stats: [{ splits }] } };
+        }
+        if (/^\/people\/\d+$/.test(url)) return { data: { people: [person] } };
+        return { data: {} };
+      });
+      const res = await predictGame({
+        homeTeamId: 1, homeTeamName: 'Home', awayTeamId: 2, awayTeamName: 'Away', homePitcherId: 501, awayPitcherId: 502,
+      });
+      if (!res.success) throw new Error('prediction failed');
+      return res.data.homeTeam;
+    };
+
+    it('uses stats from the date window, combined across teams', async () => {
+      const team = await run([oneTeam, total]);
+      expect(team.batters[0].recentGames).toBe(10);
+      expect(team.batters[0].recentOPS).toBeCloseTo(1.0);
+      expect(team.batters[0].seasonOPS).toBeCloseTo(0.5);
+      expect(team.pitcherRecentEra).toBe('2.50');
+    });
+
+    it('falls back to season form when there were no games in the window', async () => {
+      const team = await run([]);
+      expect(team.batters[0].recentOPS).toBeUndefined();
+      expect(team.batters[0].effectiveOPS).toBeCloseTo(0.5);
+      expect(team.pitcherRecentEra).toBeUndefined();
+    });
+  });
 });

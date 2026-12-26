@@ -1758,6 +1758,13 @@ const dateNDaysAgo = (n: number, fromDate?: string): string => {
   return formatLocalDateYMD(base);
 };
 
+/**
+ * byDateRange returns a row per team plus a combined row with no team. Prefer the combined one, so a
+ * player traded inside the window is not judged on only one of his teams.
+ */
+const combinedSplit = <T extends object>(splits: T[] | undefined): T | undefined =>
+  splits?.find((s) => !(s as { team?: unknown }).team) ?? splits?.[0];
+
 // Combined pitcher quality factor using FIP when available, otherwise ERA
 // FIP removes defense luck: (13×HR + 3×(BB+HBP) - 2×K) / IP + 3.17
 // Weights: FIP(35%) + ERA(20%) + WHIP(25%) + K9(20%), or ERA(50%)+WHIP(30%)+K9(20%) without FIP
@@ -1875,7 +1882,7 @@ const fetchBatterPredictionStats = async (
         return hit ? { data: { people: [hit] } } : api.get<MLBPlayerResponse>(`/people/${batter.id}`);
       }),
       api.get<MLBStatsResponse>(
-        `/people/${batter.id}/stats?stats=season&group=hitting&startDate=${start15}&endDate=${today}&gameType=R`
+        `/people/${batter.id}/stats?stats=byDateRange&group=hitting&startDate=${start15}&endDate=${today}&gameType=R`
       ),
     ]) as [{ data: MLBStatsResponse }, { data: MLBPlayerResponse }, { data: MLBStatsResponse }];
 
@@ -1892,7 +1899,7 @@ const fetchBatterPredictionStats = async (
     }
 
     // Recent 15-day OPS
-    const recentSplit = recentRes.data?.stats?.[0]?.splits?.[0];
+    const recentSplit = combinedSplit(recentRes.data?.stats?.[0]?.splits);
     let recentOPS   = 0;
     let recentGames = 0;
     if (recentSplit?.stat) {
@@ -2022,7 +2029,7 @@ const buildTeamData = async (
     // Last 21 days (approx 4-5 starts) for pitcher recent ERA
     pitcherId
       ? api.get(
-          `/people/${pitcherId}/stats?stats=season&group=pitching&startDate=${start21}&endDate=${today}&gameType=R`
+          `/people/${pitcherId}/stats?stats=byDateRange&group=pitching&startDate=${start21}&endDate=${today}&gameType=R`
         ).catch(() => null)
       : Promise.resolve(null),
     getTeamPitchingStats(teamId),
@@ -2041,8 +2048,10 @@ const buildTeamData = async (
   let pitcherRecentEra: string | undefined;
   if (pitcherRecentResult) {
     try {
-      const resStat = (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ stat?: { era?: string } }> }> } })
-        ?.data?.stats?.[0]?.splits?.[0]?.stat;
+      const resStat = combinedSplit(
+        (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ team?: unknown; stat?: { era?: string } }> }> } })
+          ?.data?.stats?.[0]?.splits
+      )?.stat;
       const era = resStat?.era;
       if (era && parseFloat(era) > 0) pitcherRecentEra = era;
     } catch { /* ignore */ }
