@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels the run for the previous one. Runs on main always finish.
+# A new push to a PR cancels the run for the previous one. Every push to main gets its own run.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
