@@ -37,9 +37,6 @@ export interface PitchingLine {
   hbp: number;
   so: number;
   r: number;
-  er: number;
-  sv: number;
-  hld: number;
 }
 
 /** Games played at each fielding position in a season, e.g. { SS: 120, '2B': 15 }. */
@@ -63,7 +60,6 @@ export interface ProjectionPlayer {
   bats: string | null;
   throws: string | null;
   position: string; // primary position abbreviation, e.g. "SS", "P", "TWP"
-  mlbDebut: string | null;
   hitting: HittingLine[];
   pitching: PitchingLine[];
   fielding: FieldingLine[];
@@ -97,7 +93,6 @@ export interface LeagueTotals {
 
 export interface ProjectionData {
   season: number; // season being projected
-  statSeasons: number[]; // seasons of history included
   generatedAt: string;
   teams: ProjectionTeam[];
   /** 40-man roster player ids by team id. */

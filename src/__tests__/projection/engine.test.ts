@@ -22,7 +22,6 @@ const blankPlayer = (over: Partial<ProjectionPlayer> = {}): ProjectionPlayer => 
   bats: 'R',
   throws: 'R',
   position: 'SS',
-  mlbDebut: null,
   hitting: [],
   pitching: [],
   fielding: [],
@@ -191,15 +190,17 @@ describe('season projection', () => {
   });
 
   it('adds wins when the Mets sign a star and removes them from his old team', () => {
+    const otherTeamOf = (id: number) =>
+      Object.keys(data.rosters).map(Number).find((t) => t !== METS && data.rosters[t].includes(id));
     const star = Object.values(data.players)
-      .filter((p) => p.position !== 'P' && !data.rosters[METS].includes(p.id))
+      .filter((p) => p.position !== 'P' && otherTeamOf(p.id))
       .map((p) => projectHitter(p, lg))
       .sort((a, b) => b.warPer600 - a.warPer600)[0];
-    const oldTeam = Number(Object.entries(data.rosters).find(([, ids]) => ids.includes(star.playerId))?.[0]);
+    const oldTeam = otherTeamOf(star.playerId)!;
     const after = projectSeason(data, { [METS]: { add: [star.playerId] } });
     const wins = (rows: typeof base, id: number) => rows.find((t) => t.teamId === id)!.wins;
     expect(wins(after, METS) - wins(base, METS)).toBeGreaterThan(2);
-    if (oldTeam) expect(wins(after, oldTeam)).toBeLessThan(wins(base, oldTeam));
+    expect(wins(after, oldTeam)).toBeLessThan(wins(base, oldTeam));
   });
 
   it('counts fixed-WAR signings', () => {

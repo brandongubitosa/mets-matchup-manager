@@ -36,10 +36,10 @@ describe('team payroll', () => {
   });
 
   it('adds a free agent at his estimated AAV', () => {
-    const [fa] = freeAgentCandidates(METS, {}).filter((c) => c.mlbId != null && c.medianAav);
+    const [fa] = freeAgentCandidates(METS, {}).filter((c) => c.mlbId != null && c.cost > MIN_SALARY);
     const after = teamPayroll(METS, { add: [fa.mlbId!] });
-    expect(after.delta).toBe(fa.medianAav);
-    expect(after.cbtPayroll - teamPayroll(METS).cbtPayroll).toBe(fa.medianAav);
+    expect(after.delta).toBe(fa.cost);
+    expect(after.cbtPayroll - teamPayroll(METS).cbtPayroll).toBe(fa.cost);
   });
 
   it('removes a rostered player with his contract', () => {

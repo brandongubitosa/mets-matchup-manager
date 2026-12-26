@@ -15,22 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.brandongubitosa.mlbmatchupmanager",
-      "buildNumber": "1",
-      "infoPlist": {
-        "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": false,
-          "NSExceptionDomains": {
-            "mlbstatic.com": {
-              "NSIncludesSubdomains": true,
-              "NSExceptionAllowsInsecureHTTPLoads": false
-            },
-            "statsapi.mlb.com": {
-              "NSIncludesSubdomains": true,
-              "NSExceptionAllowsInsecureHTTPLoads": false
-            }
-          }
-        }
-      }
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.brandongubitosa.mlbmatchupmanager",

@@ -33,14 +33,6 @@ export const getSelectedTeam = async (): Promise<SelectedTeam | null> => {
   }
 };
 
-export const clearSelectedTeam = async (): Promise<void> => {
-  try {
-    await AsyncStorage.removeItem(STORAGE_KEYS.SELECTED_TEAM);
-  } catch (error) {
-    console.error('Error clearing selected team:', error);
-  }
-};
-
 /**
  * Throws if storage can't be read, so callers that write never replace a history they failed to load.
  * Unreadable contents are set aside under a second key before starting fresh.

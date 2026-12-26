@@ -82,6 +82,9 @@ export const buildTeamRating = (t: TeamProjection, lg: LeagueContext, starterSha
 export const gameWinProb = (runsA: number, runsB: number, exponent = Math.pow(runsA + runsB, 0.287)): number =>
   1 / (1 + Math.pow(runsB / runsA, exponent));
 
+/** Pythagenpat exponent at the league scoring level; it barely moves from game to game. */
+export const leagueExponent = (lg: LeagueContext): number => Math.pow(2 * (lg.runsPerTeam / 162), 0.287);
+
 /** Expected runs for `bat` against `field`'s given starter. */
 export const expectedRuns = (
   bat: TeamRating,
@@ -141,14 +144,11 @@ export const pickStarter = (starters: StarterOption[], r: number): StarterOption
 export interface TeamSimResult {
   teamId: number;
   meanWins: number;
-  /** 10th, 50th and 90th percentile wins. */
+  /** 10th and 90th percentile wins. */
   p10: number;
-  p50: number;
   p90: number;
   divisionPct: number;
   playoffPct: number;
-  /** wins -> share of simulations. */
-  distribution: Record<number, number>;
 }
 
 export interface SeasonSimResult {
@@ -194,8 +194,8 @@ export const simulateSeason = (
   const wins = new Array<number>(n).fill(0);
   const tiebreak = new Array<number>(n).fill(0);
 
-  // Pythagenpat exponent barely moves game to game; fixing it at the league level halves the math.
-  const exponent = Math.pow(2 * (lg.runsPerTeam / 162), 0.287);
+  // Fixing the exponent at the league level halves the math.
+  const exponent = leagueExponent(lg);
 
   // expectedRuns() is a product of independent factors, so (runsB / runsA) ^ exponent is a product of
   // each factor raised to the exponent. Raising the factors once, outside the game loop, replaces a
@@ -298,11 +298,9 @@ export const simulateSeason = (
       teamId: r.teamId,
       meanWins: totalWins[i] / o.sims,
       p10: percentile(winCounts[i], 0.1),
-      p50: percentile(winCounts[i], 0.5),
       p90: percentile(winCounts[i], 0.9),
       divisionPct: divTitles[i] / o.sims,
       playoffPct: playoffs[i] / o.sims,
-      distribution: Object.fromEntries([...winCounts[i].entries()].map(([w, c]) => [w, c / o.sims])),
     })),
   };
 };

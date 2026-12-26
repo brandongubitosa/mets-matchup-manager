@@ -22,21 +22,11 @@ const players = rows.map((r) => ({
   name: r.playerName,
   position: r.position,
   isPitcher: /P$/.test(r.position ?? ''),
-  bats: r.Bats,
-  throws: r.Throws,
   age: r.age,
   prevTeam: r.team_prev,
-  serviceTime: r.servicetime,
-  warPrev: round(r.war_prev),
   warProj: round(r.war_proj),
-  qualifyingOffer: r.qo ?? null,
-  medianYears: r.med_years ?? null,
   medianAav: r.med_aav ?? null,
   signed: Boolean(r.team_new),
-  signingTeam: r.team_new_shortname ?? r.team_new ?? null,
-  contractYears: r.contract_years ?? r.YearsTotal ?? null,
-  contractTotal: r.ContractTotal ?? r.fullvalue ?? null,
-  contractAav: r.aav ?? null,
 }));
 
 players.sort((a, b) => (b.warProj ?? -99) - (a.warProj ?? -99));

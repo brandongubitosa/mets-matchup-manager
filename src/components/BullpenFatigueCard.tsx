@@ -24,7 +24,6 @@ const STATUS_LABEL = {
 };
 
 const formatDaysRest = (daysRest: number): string => {
-  if (daysRest === 99) return 'Fresh';
   if (daysRest === 0) return 'Today';
   if (daysRest === 1) return 'Yesterday';
   return `${daysRest}d rest`;
@@ -39,16 +38,10 @@ const PitcherRow: React.FC<{ pitcher: BullpenPitcherStatus }> = ({ pitcher }) =>
       <View style={[styles.statusDot, { backgroundColor: color }]} />
       <Text style={styles.pitcherName} numberOfLines={1}>{lastName}</Text>
       <View style={styles.pitcherRight}>
-        {pitcher.lastAppearance ? (
-          <>
-            <Text style={styles.restText}>{formatDaysRest(pitcher.daysRest)}</Text>
-            <Text style={styles.lastOuting}>
-              {pitcher.lastAppearance.inningsPitched} IP · {pitcher.lastAppearance.numberOfPitches}p
-            </Text>
-          </>
-        ) : (
-          <Text style={styles.freshText}>No recent outing</Text>
-        )}
+        <Text style={styles.restText}>{formatDaysRest(pitcher.daysRest)}</Text>
+        <Text style={styles.lastOuting}>
+          {pitcher.inningsPitched} IP · {pitcher.numberOfPitches}p
+        </Text>
       </View>
     </View>
   );
@@ -59,21 +52,18 @@ const TeamColumn: React.FC<{ team: TeamBullpenStatus | null; abbr: string; label
   abbr,
   label,
 }) => {
-  const usedPitchers = team?.pitchers.filter((p) => p.daysRest < 99) ?? [];
-  const freshCount = team?.pitchers.filter((p) => p.daysRest === 99).length ?? 0;
-
   return (
     <View style={styles.column}>
       <Text style={styles.teamLabel}>{abbr} ({label})</Text>
       {!team ? (
         <Text style={styles.noDataText}>Couldn't load pitching logs</Text>
-      ) : usedPitchers.length === 0 ? (
+      ) : team.pitchers.length === 0 ? (
         <Text style={styles.noDataText}>No recent outings</Text>
       ) : (
-        usedPitchers.map((p) => <PitcherRow key={p.playerId} pitcher={p} />)
+        team.pitchers.map((p) => <PitcherRow key={p.playerId} pitcher={p} />)
       )}
-      {freshCount > 0 && (
-        <Text style={styles.freshCount}>+ {freshCount} fully rested</Text>
+      {!!team?.restedCount && (
+        <Text style={styles.freshCount}>+ {team.restedCount} fully rested</Text>
       )}
       {!!team?.uncheckedCount && (
         <Text style={styles.freshCount}>{team.uncheckedCount} couldn't be checked</Text>
@@ -216,11 +206,6 @@ const styles = StyleSheet.create({
   lastOuting: {
     fontSize: 9,
     color: COLORS.textMuted,
-  },
-  freshText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    fontStyle: 'italic',
   },
   freshCount: {
     fontSize: 10,

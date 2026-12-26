@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { fetchSnapshot, get, mapLimit } from './lib/snapshot.ts';
 import { TUNING } from '../src/projection/constants.ts';
 import { buildLeagueContext, playerRoles, projectHitter, projectPitcher, runValue } from '../src/projection/players.ts';
+import { buildTeamInputs } from '../src/projection/index.ts';
 import { projectLeague } from '../src/projection/team.ts';
 import type { LeagueContext } from '../src/projection/players.ts';
 import type { TeamInput } from '../src/projection/team.ts';
@@ -88,11 +89,7 @@ const teamInputs = new WeakMap<SeasonCase, TeamInput[]>();
 const inputsFor = (c: SeasonCase): TeamInput[] => {
   let inputs = teamInputs.get(c);
   if (!inputs) {
-    inputs = c.data.teams.map((t) => ({
-      teamId: t.id,
-      players: (c.data.rosters[t.id] ?? []).map((id) => c.data.players[id]).filter(Boolean),
-    }));
-    teamInputs.set(c, inputs);
+    teamInputs.set(c, (inputs = buildTeamInputs(c.data)));
   }
   return inputs;
 };

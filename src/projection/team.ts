@@ -13,7 +13,6 @@ import {
 } from './constants.ts';
 import type { HitterProjection, LeagueContext, PitcherProjection } from './players.ts';
 import {
-  hitterRunsAboveAverage,
   hitterWar,
   pitcherWar,
   playerRoles,
@@ -59,7 +58,6 @@ export interface TeamProjection {
   runsAllowed: number;
   war: number;
   wins: number;
-  losses: number;
   /** Share of PA taken by left-handed hitters (switch hitters count half), for platoon effects. */
   lineupLeftShare: number;
 }
@@ -223,7 +221,6 @@ export const projectTeam = (input: TeamInput, lg: LeagueContext): TeamProjection
     runsAllowed,
     war,
     wins,
-    losses: 162 - wins,
     lineupLeftShare: hitterPa > 0 ? leftPa / hitterPa : 0,
   };
 };
@@ -240,8 +237,6 @@ export const projectLeague = (inputs: TeamInput[], lg: LeagueContext): TeamProje
     const runsScored = t.runsScored - meanRs + lg.runsPerTeam;
     const runsAllowed = t.runsAllowed - meanRa + lg.runsPerTeam;
     const wins = pythagWinPct(runsScored, runsAllowed) * 162;
-    return { ...t, runsScored, runsAllowed, wins, losses: 162 - wins };
+    return { ...t, runsScored, runsAllowed, wins };
   });
 };
-
-export { hitterRunsAboveAverage };

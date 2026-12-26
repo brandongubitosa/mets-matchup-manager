@@ -1,4 +1,4 @@
-import { Platform, ViewStyle } from 'react-native';
+import type { ViewStyle } from 'react-native';
 
 export const METS_TEAM_ID = 121;
 
@@ -12,7 +12,6 @@ export const COLORS = {
 
   // Surfaces
   background: '#F0F2F5',
-  surfaceElevated: '#FFFFFF',
   white: '#FFFFFF',
   black: '#1A1A2E',
 
@@ -36,7 +35,6 @@ export const COLORS = {
 
   // Overlay
   overlay: 'rgba(0,0,0,0.5)',
-  glassBg: 'rgba(255,255,255,0.15)',
 };
 
 export const SPACING = {
@@ -68,18 +66,6 @@ export const FONT_SIZE = {
   hero: 40,
 } as const;
 
-export const LINE_HEIGHT = {
-  xs: 14,
-  sm: 16,
-  md: 20,
-  base: 22,
-  lg: 24,
-  xl: 28,
-  xxl: 32,
-  xxxl: 40,
-  hero: 48,
-} as const;
-
 type ShadowStyle = Pick<ViewStyle, 'shadowColor' | 'shadowOffset' | 'shadowOpacity' | 'shadowRadius' | 'elevation'>;
 
 export const SHADOW: Record<'sm' | 'md' | 'lg', ShadowStyle> = {
@@ -105,11 +91,6 @@ export const SHADOW: Record<'sm' | 'md' | 'lg', ShadowStyle> = {
     elevation: 8,
   },
 };
-
-/** @deprecated Use getWebMaxContentWidth(windowWidth) for responsive web layout */
-export const WEB_MAX_WIDTH = 480;
-
-export const isWeb = Platform.OS === 'web';
 
 /** Responsive layout width thresholds (px), shared by web max width and hooks. */
 export const BREAKPOINTS = {
@@ -165,18 +146,6 @@ export const MLB_TEAMS: { [key: number]: { name: string; abbreviation: string } 
   146: { name: 'Miami Marlins', abbreviation: 'MIA' },
   147: { name: 'New York Yankees', abbreviation: 'NYY' },
   158: { name: 'Milwaukee Brewers', abbreviation: 'MIL' },
-};
-
-export const NL_EAST_TEAMS = [121, 143, 144, 146, 120]; // Mets, Phillies, Braves, Marlins, Nationals
-
-// MLB team logo URL (PNG format, works better with React Native Image)
-export const getTeamLogoUrl = (teamId: number, size: number = 100): string => {
-  return `https://www.mlbstatic.com/team-logos/${teamId}.svg`;
-};
-
-// Alternative PNG logo URL (better compatibility)
-export const getTeamLogoPngUrl = (teamId: number): string => {
-  return `https://www.mlbstatic.com/team-logos/team-cap-on-light/${teamId}.svg`;
 };
 
 // Ballpark coordinates and dome status, keyed by home team ID

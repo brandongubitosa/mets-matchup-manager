@@ -41,8 +41,8 @@ export interface SnapshotOptions {
   rosterDate?: string;
   /** Free agents to match to MLB ids (from src/data/freeAgents.json). */
   freeAgents?: { fangraphsId: string; name: string; age: number | null }[];
-  /** MLB orgs whose upper-minors players to include as call-up candidates ('all' = every team). */
-  callUpOrgs?: number[] | 'all';
+  /** Include every org's upper-minors players as call-up candidates. */
+  callUps?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -98,8 +98,7 @@ export const fetchSnapshot = async (season: number, opts: SnapshotOptions = {}):
 
   // Call-up candidates: upper-minors (AAA, AA, High-A) players not on the 40-man.
   const callUps: Record<string, number[]> = {};
-  const callUpOrgs = opts.callUpOrgs === 'all' ? teams.map((t) => t.id) : (opts.callUpOrgs ?? []);
-  await mapLimit(callUpOrgs, 3, async (orgId) => {
+  await mapLimit(opts.callUps ? teams : [], 3, async ({ id: orgId }) => {
     const aff = await get(`/teams/affiliates?teamIds=${orgId}&season=${season - 1}`);
     const clubs = aff.teams.filter((t: any) => [11, 12, 13].includes(t.sport?.id)).map((t: any) => t.id);
     const ids = new Set<number>();
@@ -110,9 +109,7 @@ export const fetchSnapshot = async (season: number, opts: SnapshotOptions = {}):
     callUps[orgId] = [...ids];
   });
   await addPeople(Object.values(callUps).flat());
-  if (callUpOrgs.length) {
-    log(`  Call-up candidates: ${Object.values(callUps).flat().length} across ${callUpOrgs.length} orgs`);
-  }
+  if (opts.callUps) log(`  Call-up candidates: ${Object.values(callUps).flat().length}`);
 
   const league = await mapLimit(mlbSeasons, 3, async (s) => {
     const res = await get(`/teams/stats?season=${s}&group=hitting,pitching&stats=season&sportIds=1`);
@@ -158,7 +155,6 @@ export const fetchSnapshot = async (season: number, opts: SnapshotOptions = {}):
 
   return {
     season,
-    statSeasons: mlbSeasons,
     generatedAt: new Date().toISOString(),
     teams,
     rosters,
