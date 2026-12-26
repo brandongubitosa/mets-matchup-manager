@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { RecentBatterStats, RecentPitcherStats, MatchupStats, PitcherSeasonStats } from '../types';
+import { parseIPtoDecimal } from '../services/mlbApi';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
 
 interface RecentFormCardProps {
@@ -26,7 +27,7 @@ const trend = (
   season: number,
   higherIsBetter = true
 ): { arrow: string; color: string } => {
-  if (season === 0) return { arrow: '—', color: COLORS.textMuted };
+  if (season === 0 || !Number.isFinite(recent) || !Number.isFinite(season)) return { arrow: '—', color: COLORS.textMuted };
   const diff = recent - season;
   const pct = Math.abs(diff / season);
   if (pct < 0.05) return { arrow: '→', color: COLORS.textMuted };
@@ -177,21 +178,17 @@ export const RecentFormCard: React.FC<RecentFormCardProps> = ({
       ? trend(parseFloat(stats.whip), parseFloat(pitcherSeason.whip), false)
       : undefined;
 
-    const kPer9 = parseFloat(stats.inningsPitched) > 0
-      ? ((stats.strikeouts / parseFloat(stats.inningsPitched)) * 9).toFixed(1)
-      : '0.0';
-    const bbPer9 = parseFloat(stats.inningsPitched) > 0
-      ? ((stats.walks / parseFloat(stats.inningsPitched)) * 9).toFixed(1)
-      : '0.0';
+    const innings = parseIPtoDecimal(stats.inningsPitched);
+    const per9 = (count: number) => (innings > 0 ? ((count / innings) * 9).toFixed(1) : '—');
 
     return (
       <>
-        <Text style={styles.gamesLabel}>{stats.games} starts · {stats.inningsPitched} IP</Text>
+        <Text style={styles.gamesLabel}>{stats.games} games · {stats.inningsPitched} IP</Text>
         <View style={styles.statGrid}>
           {renderStatBox(stats.era, 'ERA', eraT?.arrow, eraT?.color)}
           {renderStatBox(stats.whip, 'WHIP', whipT?.arrow, whipT?.color)}
-          {renderStatBox(kPer9, 'K/9')}
-          {renderStatBox(bbPer9, 'BB/9')}
+          {renderStatBox(per9(stats.strikeouts), 'K/9')}
+          {renderStatBox(per9(stats.walks), 'BB/9')}
         </View>
         <View style={styles.secondaryGrid}>
           <View style={styles.secondaryStat}>

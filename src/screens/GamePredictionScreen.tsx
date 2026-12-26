@@ -19,9 +19,9 @@ import {
   LiveGameState,
   TeamBullpenStatus,
 } from '../types';
-import { predictGame, getTeamBullpenFatigue, getGameWeather, GameWeather, getUmpireStats, UmpireStats } from '../services/mlbApi';
+import { predictGame, getLiveScores, getTeamBullpenFatigue, getGameWeather, GameWeather, getUmpireStats, UmpireStats } from '../services/mlbApi';
 import { savePredictionRecord } from '../services/storage';
-import { formatLocalDateYMD } from '../services/mlbApi';
+import { toPredictionRecord } from '../utils/predictionRecord';
 
 type Props = {
   navigation: GamePredictionScreenNavigationProp;
@@ -115,7 +115,7 @@ const PitcherStatsCard: React.FC<{
   hand?: string;
   era: string;
   whip: string;
-  strikeouts: number;
+  strikeouts: number | string;
   fip?: string;
   isWinner: boolean;
   onPress?: () => void;
@@ -381,28 +381,12 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [umpire, setUmpire] = useState<UmpireStats | null>(null);
   const [umpireLoading, setUmpireLoading] = useState(true);
-  const [umpireNoData, setUmpireNoData] = useState(false);
 
-  // Auto-save a prediction record the first time a pre-game result is computed.
+  // Storage keeps the first prediction saved for each game.
   useEffect(() => {
-    if (!prediction || !gameId || prediction.isLive) return;
-    savePredictionRecord({
-      gameId,
-      date: formatLocalDateYMD(new Date()),
-      homeTeamId,
-      homeTeamName,
-      awayTeamId,
-      awayTeamName,
-      predictedWinner: prediction.predictedWinner,
-      homeWinProbability: prediction.homeWinProbability,
-      confidence: prediction.confidence,
-      actualWinner: null,
-      actualHomeScore: null,
-      actualAwayScore: null,
-      isCorrect: null,
-      savedAt: new Date().toISOString(),
-    });
-  }, [prediction, gameId, homeTeamId, homeTeamName, awayTeamId, awayTeamName]);
+    if (!prediction?.canRecord || prediction.isLive || !gameId) return;
+    savePredictionRecord(toPredictionRecord(gameId, prediction));
+  }, [prediction, gameId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -446,7 +430,11 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
 
     const fetchWeather = async () => {
       setWeatherLoading(true);
-      const result = await getGameWeather(homeTeamId);
+      const scores = await getLiveScores();
+      const scheduled = scores.success ? scores.data.find((g) => g.gamePk === gameId) : undefined;
+      const result = scheduled
+        ? await getGameWeather(homeTeamId, scheduled.gameDate)
+        : { success: false as const };
       if (!cancelled) {
         setWeather(result.success ? result.data : null);
         setWeatherLoading(false);
@@ -455,18 +443,13 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
 
     const fetchUmpire = async () => {
       if (!gameId) {
-        setUmpireNoData(true);
         setUmpireLoading(false);
         return;
       }
       setUmpireLoading(true);
       const result = await getUmpireStats(gameId);
       if (!cancelled) {
-        if (result.success) {
-          setUmpire(result.data);
-        } else {
-          setUmpireNoData(true);
-        }
+        setUmpire(result.success ? result.data : null);
         setUmpireLoading(false);
       }
     };
@@ -523,7 +506,7 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
     );
   }
 
-  const { homeTeam, awayTeam, predictedWinner, homeWinProbability, confidence, keyFactors, isLive, liveGameState, parkFactor } = prediction;
+  const { homeTeam, awayTeam, predictedWinner, homeWinProbability, confidence, keyFactors, isLive, liveGameState, parkFactor, starterEdge, missingData } = prediction;
   const winner = predictedWinner === 'home' ? homeTeam : awayTeam;
   const winnerAbbr = predictedWinner === 'home' ? homeAbbr : awayAbbr;
   const confidenceLabel =
@@ -531,7 +514,6 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
     confidence >= 0.2 ? 'Moderate Confidence' :
     'Toss-Up';
 
-  const homePitcherEdge = predictedWinner === 'home';
   const gpParams = route.params;
 
   return (
@@ -622,6 +604,11 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
               </View>
             </View>
 
+            {missingData && (
+              <Text style={styles.disclaimerText}>
+                Some stats failed to load, so league averages were used. This prediction won't count toward your record.
+              </Text>
+            )}
             <View style={styles.disclaimer}>
               <Text style={styles.disclaimerText}>
                 Model: batting-order-weighted OPS · 15-day form · H2H history · platoon splits · FIP/ERA/WHIP/K · Pythagorean run differential · last-10 momentum · park factor ({parkFactor.toFixed(2)}){isLive ? ' · live score' : ''}
@@ -637,7 +624,7 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
 
         {/* Umpire */}
         <AnimatedCard delay={95}>
-          <UmpireCard stats={umpire} loading={umpireLoading} noData={umpireNoData} />
+          <UmpireCard stats={umpire} loading={umpireLoading} />
         </AnimatedCard>
 
         {/* Pitching Matchup */}
@@ -653,8 +640,8 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
                   era={awayTeam.pitcherStats?.era ?? '—'}
                   fip={awayTeam.pitcherStats?.fip}
                   whip={awayTeam.pitcherStats?.whip ?? '—'}
-                  strikeouts={awayTeam.pitcherStats?.strikeouts ?? 0}
-                  isWinner={!homePitcherEdge && !!awayTeam.pitcherStats}
+                  strikeouts={awayTeam.pitcherStats?.strikeouts ?? '—'}
+                  isWinner={starterEdge === 'away'}
                   onPress={
                     awayTeam.pitcher && homeTeam.batters.length > 0
                       ? () =>
@@ -681,8 +668,8 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
                   era={homeTeam.pitcherStats?.era ?? '—'}
                   fip={homeTeam.pitcherStats?.fip}
                   whip={homeTeam.pitcherStats?.whip ?? '—'}
-                  strikeouts={homeTeam.pitcherStats?.strikeouts ?? 0}
-                  isWinner={homePitcherEdge && !!homeTeam.pitcherStats}
+                  strikeouts={homeTeam.pitcherStats?.strikeouts ?? '—'}
+                  isWinner={starterEdge === 'home'}
                   onPress={
                     homeTeam.pitcher && awayTeam.batters.length > 0
                       ? () =>
@@ -720,7 +707,11 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
                     <>
                       <View style={styles.bullpenStat}>
                         <Text style={styles.bullpenStatLabel}>ERA</Text>
-                        <Text style={styles.bullpenStatValue}>{awayTeam.staffStats.era}</Text>
+                        <Text style={[
+                          styles.bullpenStatValue,
+                          parseFloat(awayTeam.staffStats.era) < parseFloat(homeTeam.staffStats?.era ?? '99')
+                            ? styles.bullpenEdge : undefined
+                        ]}>{awayTeam.staffStats.era}</Text>
                       </View>
                       <View style={styles.bullpenStat}>
                         <Text style={styles.bullpenStatLabel}>WHIP</Text>

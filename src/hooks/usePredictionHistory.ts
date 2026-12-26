@@ -65,13 +65,20 @@ export const usePredictionHistory = (): UsePredictionHistoryReturn => {
   /** Fetches final scores for any pending predictions and updates storage. */
   const refreshResults = useCallback(async () => {
     const current = await getPredictionRecords();
-    const pending = current.filter((r) => r.isCorrect === null);
+    // A tied score is not a result: earlier versions settled postponed games as 0-0 losses for the home team.
+    const wasMisSettled = (r: PredictionRecord) => r.isCorrect !== null && r.actualHomeScore === r.actualAwayScore;
+    const pending = current.filter((r) => r.isCorrect === null || wasMisSettled(r));
     if (pending.length === 0) return;
 
     const updates = await Promise.all(
       pending.map(async (r) => {
         const result = await getGameResult(r.gameId);
-        if (!result?.isFinal) return null;
+        if (!result) return null;
+        if (!result.isFinal || result.homeScore === result.awayScore) {
+          return wasMisSettled(r)
+            ? { gameId: r.gameId, update: { actualWinner: null, actualHomeScore: null, actualAwayScore: null, isCorrect: null } }
+            : null;
+        }
         const actualWinner: 'home' | 'away' =
           result.homeScore > result.awayScore ? 'home' : 'away';
         return {

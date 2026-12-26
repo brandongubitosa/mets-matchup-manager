@@ -123,6 +123,10 @@ export const PitchArsenalCard: React.FC<PitchArsenalCardProps> = ({
             );
           })}
 
+          {matchups.every((m) => !m.batterStats) && (
+            <Text style={styles.noDataText}>No pitch-by-pitch data available for {batterName}</Text>
+          )}
+
           <View style={styles.legend}>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: COLORS.success }]} />

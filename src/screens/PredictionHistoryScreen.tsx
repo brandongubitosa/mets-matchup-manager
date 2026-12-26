@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -15,7 +16,8 @@ import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../consta
 import { PredictionHistoryScreenNavigationProp, PredictionHistoryScreenRouteProp } from '../types';
 import { usePredictionHistory, useTodaysGame } from '../hooks';
 import { TeamLogo } from '../components';
-import { predictGame, formatLocalDateYMD } from '../services/mlbApi';
+import { predictGame } from '../services/mlbApi';
+import { toPredictionRecord } from '../utils/predictionRecord';
 
 type Props = {
   navigation: PredictionHistoryScreenNavigationProp;
@@ -43,7 +45,7 @@ const ConfidenceLabel: React.FC<{ confidence: number }> = ({ confidence }) => {
 export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) => {
   const { teamId } = route.params;
   const { records, stats, loading, addRecord, refreshResults, clearAll } = usePredictionHistory();
-  const { game, opposingPitcher } = useTodaysGame(teamId);
+  const { game, opposingPitcher, loading: gameLoading } = useTodaysGame(teamId);
   const [refreshing, setRefreshing] = React.useState(false);
   const [seeding, setSeeding] = React.useState(false);
 
@@ -53,7 +55,7 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
     // Seed for pre-game (Preview) and in-progress (Live) games.
     // Skip Final/Postponed/Delayed/Cancelled — too late to record a meaningful prediction.
     const seedableStatuses = ['Preview', 'Live'];
-    if (loading || !game?.gameId || !seedableStatuses.includes(game.status)) return;
+    if (loading || gameLoading || !game?.gameId || !seedableStatuses.includes(game.status)) return;
     if (records.some((r) => r.gameId === game.gameId)) return;
 
     const homeTeamId = game.isHome ? teamId : game.opponent.id;
@@ -73,31 +75,8 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
         gameId: game.gameId,
       });
       if (cancelled) return;
-      if (result.success) {
-        // For live games use the pre-game probability so we track the pre-game forecast,
-        // not the live-adjusted win probability which is influenced by the current score.
-        const preGameProb = (result.data.isLive && result.data.liveGameState?.preGameProbability != null)
-          ? result.data.liveGameState.preGameProbability
-          : result.data.homeWinProbability;
-        const predictedWinner: 'home' | 'away' = preGameProb >= 0.5 ? 'home' : 'away';
-        const confidence = Math.abs(preGameProb - 0.5) * 2;
-
-        await addRecord({
-          gameId: game.gameId,
-          date: formatLocalDateYMD(new Date()),
-          homeTeamId,
-          homeTeamName,
-          awayTeamId,
-          awayTeamName,
-          predictedWinner,
-          homeWinProbability: preGameProb,
-          confidence,
-          actualWinner: null,
-          actualHomeScore: null,
-          actualAwayScore: null,
-          isCorrect: null,
-          savedAt: new Date().toISOString(),
-        });
+      if (result.success && result.data.canRecord) {
+        await addRecord(toPredictionRecord(game.gameId, result.data));
       }
       if (cancelled) return;
       setSeeding(false);
@@ -107,7 +86,7 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
     return () => { cancelled = true; };
   // Only run when records finish loading and game data is available
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, game?.gameId, game?.status]);
+  }, [loading, gameLoading, game?.gameId, game?.status]);
 
   useEffect(() => {
     refreshResults();
@@ -124,6 +103,11 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
   };
 
   const handleClearAll = () => {
+    // React Native's Alert does nothing on the web.
+    if (Platform.OS === 'web') {
+      if (window.confirm('Permanently delete all your prediction records?')) clearAll();
+      return;
+    }
     Alert.alert(
       'Clear Prediction History',
       'This will permanently delete all your prediction records. Are you sure?',

@@ -213,6 +213,8 @@ export interface BatterPredictionItem {
   h2hSeason?: number;
   effectiveOPS: number;
   platoonAdvantage: 'advantage' | 'disadvantage' | 'neutral' | 'switch';
+  /** The stats request failed and league averages were used. */
+  failed?: boolean;
 }
 
 export interface LineupPlayer {
@@ -240,6 +242,8 @@ export interface TeamPredictionData {
   batters: BatterPredictionItem[];
   offensiveScore: number;
   staffStats?: TeamStaffStats | null;
+  /** Some stats failed to load, so league averages stand in for them. */
+  missingData: boolean;
 }
 
 export interface LiveGameState {
@@ -260,6 +264,11 @@ export interface GamePredictionResult {
   isLive: boolean;
   liveGameState?: LiveGameState;
   parkFactor: number;
+  /** Which side has the better starter, regardless of who is predicted to win. */
+  starterEdge: 'home' | 'away' | null;
+  /** False once the game is over or called off, or if some stats failed to load. */
+  canRecord: boolean;
+  missingData: boolean;
 }
 
 export interface PredictionRecord {
@@ -326,8 +335,6 @@ export interface HotZone {
   temp?: string;
 }
 
-export type GameStatus = 'Preview' | 'Pre-Game' | 'Warmup' | 'In Progress' | 'Final' | 'Game Over' | 'Postponed' | 'Delayed' | 'Suspended';
-
 export interface LiveGame {
   gamePk: number;
   gameDate: string;
@@ -335,8 +342,10 @@ export interface LiveGame {
   codedGameState?: string;
   status: {
     abstractGameState: string;
-    detailedState: GameStatus | string;
+    detailedState: string;
     statusCode: string;
+    /** One letter: P preview, I in progress, F final, D postponed, C cancelled. */
+    codedGameState?: string;
   };
   homeTeam: { id: number; name: string };
   awayTeam: { id: number; name: string };
@@ -387,6 +396,8 @@ export interface TeamBullpenStatus {
   teamId: number;
   teamName: string;
   pitchers: BullpenPitcherStatus[];
+  /** Pitchers whose recent games could not be loaded. */
+  uncheckedCount: number;
 }
 
 export * from './navigation';

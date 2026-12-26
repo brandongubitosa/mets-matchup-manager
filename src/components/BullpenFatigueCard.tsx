@@ -65,13 +65,18 @@ const TeamColumn: React.FC<{ team: TeamBullpenStatus | null; abbr: string; label
   return (
     <View style={styles.column}>
       <Text style={styles.teamLabel}>{abbr} ({label})</Text>
-      {usedPitchers.length === 0 ? (
+      {!team ? (
+        <Text style={styles.noDataText}>Couldn't load pitching logs</Text>
+      ) : usedPitchers.length === 0 ? (
         <Text style={styles.noDataText}>No recent outings</Text>
       ) : (
         usedPitchers.map((p) => <PitcherRow key={p.playerId} pitcher={p} />)
       )}
       {freshCount > 0 && (
         <Text style={styles.freshCount}>+ {freshCount} fully rested</Text>
+      )}
+      {!!team?.uncheckedCount && (
+        <Text style={styles.freshCount}>{team.uncheckedCount} couldn't be checked</Text>
       )}
     </View>
   );

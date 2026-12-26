@@ -41,13 +41,28 @@ export const clearSelectedTeam = async (): Promise<void> => {
   }
 };
 
+/**
+ * Throws if storage can't be read, so callers that write never replace a history they failed to load.
+ * Unreadable contents are set aside under a second key before starting fresh.
+ */
+const readPredictionRecords = async (): Promise<PredictionRecord[]> => {
+  const value = await AsyncStorage.getItem(STORAGE_KEYS.PREDICTION_RECORDS);
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed as PredictionRecord[];
+  } catch {
+    // Not JSON: handled below.
+  }
+  await AsyncStorage.setItem(`${STORAGE_KEYS.PREDICTION_RECORDS}:unreadable`, value);
+  return [];
+};
+
 export const getPredictionRecords = async (): Promise<PredictionRecord[]> => {
   try {
-    const value = await AsyncStorage.getItem(STORAGE_KEYS.PREDICTION_RECORDS);
-    if (!value) return [];
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? (parsed as PredictionRecord[]) : [];
-  } catch {
+    return await readPredictionRecords();
+  } catch (error) {
+    console.error('Error reading prediction records:', error);
     return [];
   }
 };
@@ -55,7 +70,7 @@ export const getPredictionRecords = async (): Promise<PredictionRecord[]> => {
 /** Saves a prediction record. Skips silently if a record for this gameId already exists. */
 export const savePredictionRecord = async (record: PredictionRecord): Promise<void> => {
   try {
-    const existing = await getPredictionRecords();
+    const existing = await readPredictionRecords();
     if (existing.some((r) => r.gameId === record.gameId)) return;
     await AsyncStorage.setItem(
       STORAGE_KEYS.PREDICTION_RECORDS,
@@ -72,7 +87,7 @@ export const updatePredictionRecord = async (
   update: Partial<PredictionRecord>
 ): Promise<void> => {
   try {
-    const existing = await getPredictionRecords();
+    const existing = await readPredictionRecords();
     const updated = existing.map((r) =>
       r.gameId === gameId ? { ...r, ...update } : r
     );
