@@ -1836,18 +1836,43 @@ interface BatterFetchResult {
   h2hAtBats: number;
 }
 
+type MLBPerson = MLBPlayerResponse['people'][number];
+type HydratedBatter = MLBPerson & Partial<MLBStatsResponse>;
+
+/** Bio and season hitting line for a whole lineup in one request. Empty if it fails; callers fall back. */
+const fetchBatterBatch = async (ids: number[]): Promise<Map<number, HydratedBatter>> => {
+  if (ids.length === 0) return new Map();
+  try {
+    const res = await api.get<{ people: HydratedBatter[] }>(
+      `/people?personIds=${ids.join(',')}&hydrate=stats(type=season,group=hitting)`
+    );
+    return new Map((res.data?.people ?? []).map((p) => [p.id, p]));
+  } catch {
+    return new Map();
+  }
+};
+
 const fetchBatterPredictionStats = async (
   batter: { id: number; fullName: string },
   opposingPitcherId: number | undefined,
-  opposingPitchHand: string | undefined
+  opposingPitchHand: string | undefined,
+  lineupBatch: Promise<Map<number, HydratedBatter>>
 ): Promise<BatterPredictionItem> => {
   try {
     const today       = formatLocalDateYMD(new Date());
     const start15     = dateNDaysAgo(15);
 
     const [seasonRes, playerRes, recentRes] = await Promise.all([
-      api.get<MLBStatsResponse>(`/people/${batter.id}/stats?stats=season&group=hitting`),
-      api.get<MLBPlayerResponse>(`/people/${batter.id}`),
+      lineupBatch.then((batch): { data: MLBStatsResponse } | Promise<{ data: MLBStatsResponse }> => {
+        const hit = batch.get(batter.id);
+        return hit
+          ? { data: { stats: hit.stats ?? [] } }
+          : api.get<MLBStatsResponse>(`/people/${batter.id}/stats?stats=season&group=hitting`);
+      }),
+      lineupBatch.then((batch): { data: MLBPlayerResponse } | Promise<{ data: MLBPlayerResponse }> => {
+        const hit = batch.get(batter.id);
+        return hit ? { data: { people: [hit] } } : api.get<MLBPlayerResponse>(`/people/${batter.id}`);
+      }),
       api.get<MLBStatsResponse>(
         `/people/${batter.id}/stats?stats=season&group=hitting&startDate=${start15}&endDate=${today}&gameType=R`
       ),
@@ -1948,15 +1973,24 @@ const fetchBatterPredictionStats = async (
 // Leadoff hitter bats most; positions 7-9 bat least. Only applied when actual lineup is known.
 const BATTING_ORDER_WEIGHTS = [1.07, 1.05, 1.04, 1.02, 1.00, 0.98, 0.96, 0.95, 0.93];
 
+const STANDINGS_TTL_MS = 5 * 60_000;
+
+// League standings, shared by both teams in a prediction and by repeat predictions
+const getStandings = (year: number): Promise<{ records?: unknown }> =>
+  withCacheAndDedupe(`standings:${year}`, STANDINGS_TTL_MS, async () => {
+    const res = await api.get(`/standings?leagueId=103,104&season=${year}&standingsTypes=regularSeason`);
+    return res.data ?? {};
+  });
+
 // Fetch a team's last-10 record from standings to gauge recent momentum
 const getTeamLastTenRecord = async (teamId: number): Promise<{ wins: number; losses: number } | null> => {
   try {
     const year = new Date().getFullYear();
-    const res = await api.get(`/standings?leagueId=103,104&season=${year}&standingsTypes=regularSeason`);
+    const standings = await getStandings(year);
     const divisions: Array<{ teamRecords?: Array<{
       team?: { id: number };
       records?: { splitRecords?: Array<{ type: string; wins: number; losses: number }> };
-    }> }> = res.data?.records ?? [];
+    }> }> = (standings.records as typeof divisions) ?? [];
     for (const division of divisions) {
       for (const tr of division.teamRecords ?? []) {
         if (tr.team?.id === teamId) {
@@ -2015,8 +2049,9 @@ const buildTeamData = async (
 
   const pitchHand = pitcherData?.player?.pitchHand?.code;
 
+  const lineupBatch = fetchBatterBatch(batters.map((b) => b.id));
   const batterItems = await Promise.all(
-    batters.map((b) => fetchBatterPredictionStats(b, opposingPitcherId, pitchHand))
+    batters.map((b) => fetchBatterPredictionStats(b, opposingPitcherId, pitchHand, lineupBatch))
   );
 
   // Weighted offensive score: give more credit to top-of-order slots that see more PAs.
