@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
 import type { SeasonSimScreenNavigationProp, SeasonSimScreenRouteProp } from '../types';
-import { useSeasonBuilder } from '../hooks';
+import { useSeasonBuilder } from '../hooks/useSeasonBuilder';
 import { seasonData } from '../services/seasonBuilder';
 import {
   describeFinish,
