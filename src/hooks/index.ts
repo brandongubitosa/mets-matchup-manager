@@ -5,5 +5,5 @@ export { useTeamRoster } from './useTeamRoster';
 export { useGameLineup } from './useGameLineup';
 export { useResponsiveLayout } from './useResponsiveLayout';
 export { usePredictionHistory } from './usePredictionHistory';
-export { useSeasonBuilder } from './useSeasonBuilder';
-export { useCbtSettings } from './useSeasonBuilder';
+// useSeasonBuilder is not re-exported: it pulls in the 2.9 MB projection snapshot, which must stay out of
+// the startup bundle. Import it from './useSeasonBuilder'.

@@ -6,5 +6,5 @@ export { MatchupDetailScreen } from './MatchupDetailScreen';
 export { GamePredictionScreen } from './GamePredictionScreen';
 export { PlayerBackCardScreen } from './PlayerBackCardScreen';
 export { PredictionHistoryScreen } from './PredictionHistoryScreen';
-export { SeasonBuilderScreen } from './SeasonBuilderScreen';
-export { SeasonSimScreen } from './SeasonSimScreen';
+// Loaded on demand; see lazyScreens.tsx.
+export { SeasonBuilderScreen, SeasonSimScreen } from './lazyScreens';
