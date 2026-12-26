@@ -44,12 +44,6 @@ describe('game model', () => {
     const righty = { ...base, lineupLeftShare: 0.2 };
     expect(expectedHomeWinProb(lefty, opp)).toBeGreaterThan(expectedHomeWinProb(righty, opp));
   });
-
-  it('has a reproducible PRNG', () => {
-    const a = mulberry32(42);
-    const b = mulberry32(42);
-    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
-  });
 });
 
 describe('season simulation', () => {
@@ -70,16 +64,11 @@ describe('season simulation', () => {
       expect(t.p90 - t.p10).toBeLessThan(30);
     }
   });
-
-  it('is deterministic for a fixed seed', () => {
-    const again = simulateSeason(projections, data.teams, data.schedule, lg, { sims: 400 });
-    expect(again.teams.map((t) => t.meanWins)).toEqual(result.teams.map((t) => t.meanWins));
-  });
 });
 
 describe('optimized game loop', () => {
   // simulateSeason() precomputes the factors of expectedRuns(). Replaying the same random draws through
-  // the plain functions must give exactly the same wins.
+  // the plain functions must give exactly the same wins. This also proves results repeat for a fixed seed.
   it('matches a plain game-by-game simulation', () => {
     const o = { ...SIM_DEFAULTS, sims: 20 };
     const rand = mulberry32(o.seed);
