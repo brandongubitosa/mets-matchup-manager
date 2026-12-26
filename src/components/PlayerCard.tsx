@@ -32,7 +32,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
     onPress();
   };
 
-  // ─── Baseball Card Variant ────────────────────────────────────────────────
   if (variant === 'card') {
     const cardColors: [string, string] = isPitcher
       ? [COLORS.primaryDark, '#1A4A8A']
@@ -56,7 +55,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
         accessibilityLabel={player.fullName}
       >
         <LinearGradient colors={cardColors} style={styles.cardGradient}>
-          {/* Top row: jersey + position */}
           <View style={styles.cardTopRow}>
             {jerseyNumber ? (
               <View style={styles.jerseyBadge}>
@@ -70,7 +68,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             ) : null}
           </View>
 
-          {/* Headshot */}
           <View style={styles.cardHeadshotContainer}>
             {!imageError ? (
               <Image
@@ -88,7 +85,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             )}
           </View>
 
-          {/* Bottom gradient overlay with name */}
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.88)']}
             style={styles.cardBottomOverlay}
@@ -108,7 +104,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
     );
   }
 
-  // ─── List Variant (compact horizontal row) ────────────────────────────────
   const accent = isPitcher ? COLORS.primary : COLORS.secondary;
 
   return (
@@ -174,7 +169,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
 };
 
 const styles = StyleSheet.create({
-  // ── Baseball Card ──────────────────────────────────────────────────────────
   cardWrapper: {
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
@@ -268,8 +262,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-
-  // ── List Variant ───────────────────────────────────────────────────────────
   listContainer: {
     flexDirection: 'row',
     alignItems: 'center',

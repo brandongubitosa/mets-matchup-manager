@@ -1,11 +1,12 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { GameWeather } from '../services/mlbApi';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, SPACING, RADIUS, FONT_SIZE } from '../constants';
+import { DataCard, Verdict } from './DataCard';
 
 interface WeatherCardProps {
   weather: GameWeather | null;
-  loading?: boolean;
+  loading: boolean;
 }
 
 const IMPACT_CONFIG = {
@@ -15,109 +16,58 @@ const IMPACT_CONFIG = {
   'neutral':          { color: '#374151', bg: '#F9FAFB', label: 'Neutral' },
 };
 
-// Draw a simple wind direction arrow by rotating an arrow character
-const WindArrow: React.FC<{ degrees: number }> = ({ degrees }) => (
-  <Text style={[styles.windArrow, { transform: [{ rotate: `${degrees}deg` }] }]}>↑</Text>
+const StatCell: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <View style={styles.statCell}>
+    {children}
+    <Text style={styles.statLabel}>{label}</Text>
+  </View>
 );
 
-export const WeatherCard: React.FC<WeatherCardProps> = ({ weather, loading = false }) => {
+const Forecast: React.FC<{ weather: GameWeather }> = ({ weather }) => {
+  const { tempF, windSpeedMph, windDirectionDeg, windDirectionLabel, precipProbability, impact, impactDetail } = weather;
+  const windy = windSpeedMph > 0;
+  const { color, bg, label } = IMPACT_CONFIG[impact];
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Game Day Weather</Text>
-
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Fetching forecast...</Text>
-        </View>
-      ) : !weather ? (
-        <View style={styles.centered}>
-          <Text style={styles.noDataText}>Weather data unavailable</Text>
-        </View>
-      ) : (
-        <>
-          <Text style={styles.parkName}>{weather.parkName}</Text>
-
-          {weather.isDome ? (
-            <View style={styles.domeRow}>
-              <Text style={styles.domeText}>Indoor stadium — controlled environment</Text>
-            </View>
-          ) : (
-            <>
-              {/* Stats row */}
-              <View style={styles.statsRow}>
-                <View style={styles.statCell}>
-                  <Text style={styles.statValue}>{weather.tempF}°F</Text>
-                  <Text style={styles.statLabel}>TEMP</Text>
-                </View>
-
-                <View style={styles.statDivider} />
-
-                <View style={styles.statCell}>
-                  <View style={styles.windRow}>
-                    {weather.windSpeedMph > 0 && (
-                      <WindArrow degrees={weather.windDirectionDeg} />
-                    )}
-                    <Text style={styles.statValue}>
-                      {weather.windSpeedMph > 0 ? `${weather.windSpeedMph} mph` : 'Calm'}
-                    </Text>
-                  </View>
-                  <Text style={styles.statLabel}>
-                    {weather.windSpeedMph > 0 ? `WIND (${weather.windDirectionLabel})` : 'WIND'}
-                  </Text>
-                </View>
-
-                <View style={styles.statDivider} />
-
-                <View style={styles.statCell}>
-                  <Text style={[
-                    styles.statValue,
-                    weather.precipProbability >= 40 && { color: '#7C3AED' },
-                  ]}>
-                    {weather.precipProbability}%
-                  </Text>
-                  <Text style={styles.statLabel}>RAIN</Text>
-                </View>
-              </View>
-
-              {/* Impact banner */}
-              <View style={[styles.impactBanner, { backgroundColor: IMPACT_CONFIG[weather.impact].bg }]}>
-                <View style={styles.impactText}>
-                  <Text style={[styles.impactLabel, { color: IMPACT_CONFIG[weather.impact].color }]}>
-                    {IMPACT_CONFIG[weather.impact].label}
-                  </Text>
-                  <Text style={styles.impactDetail}>{weather.impactDetail}</Text>
-                </View>
-              </View>
-            </>
-          )}
-        </>
-      )}
-    </View>
+    <>
+      <View style={styles.statsRow}>
+        <StatCell label="TEMP">
+          <Text style={styles.statValue}>{tempF}°F</Text>
+        </StatCell>
+        <View style={styles.statDivider} />
+        <StatCell label={windy ? `WIND (${windDirectionLabel})` : 'WIND'}>
+          <View style={styles.windRow}>
+            {windy && <Text style={[styles.windArrow, { transform: [{ rotate: `${windDirectionDeg}deg` }] }]}>↑</Text>}
+            <Text style={styles.statValue}>{windy ? `${windSpeedMph} mph` : 'Calm'}</Text>
+          </View>
+        </StatCell>
+        <View style={styles.statDivider} />
+        <StatCell label="RAIN">
+          <Text style={[styles.statValue, precipProbability >= 40 && styles.rainLikely]}>{precipProbability}%</Text>
+        </StatCell>
+      </View>
+      <Verdict color={color} background={bg} label={label} detail={impactDetail} />
+    </>
   );
 };
 
+export const WeatherCard: React.FC<WeatherCardProps> = ({ weather, loading }) => (
+  <DataCard
+    title="Game Day Weather"
+    subtitle={loading ? undefined : weather?.parkName}
+    loading={loading && 'Fetching forecast...'}
+    empty={!weather && 'Weather data unavailable'}
+  >
+    {weather?.isDome ? (
+      <View style={styles.domeRow}>
+        <Text style={styles.domeText}>Indoor stadium — controlled environment</Text>
+      </View>
+    ) : (
+      weather && <Forecast weather={weather} />
+    )}
+  </DataCard>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: COLORS.white,
-    margin: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    ...SHADOW.md,
-  },
-  title: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: SPACING.xs,
-  },
-  parkName: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginBottom: SPACING.md,
-  },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -150,6 +100,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginTop: 2,
   },
+  rainLikely: {
+    color: '#7C3AED',
+  },
   windRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -159,25 +112,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '900',
     color: COLORS.textSecondary,
-  },
-  impactBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    padding: SPACING.sm,
-    borderRadius: RADIUS.md,
-  },
-  impactText: {
-    flex: 1,
-  },
-  impactLabel: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-  },
-  impactDetail: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginTop: 2,
   },
   domeRow: {
     flexDirection: 'row',
@@ -191,20 +125,5 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.sm,
     color: COLORS.textSecondary,
     flex: 1,
-  },
-  centered: {
-    alignItems: 'center',
-    paddingVertical: SPACING.lg,
-    gap: SPACING.sm,
-  },
-  loadingText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    marginTop: SPACING.xs,
-  },
-  noDataText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    textAlign: 'center',
   },
 });

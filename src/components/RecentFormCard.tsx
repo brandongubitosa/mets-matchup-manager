@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { RecentBatterStats, RecentPitcherStats, MatchupStats, PitcherSeasonStats } from '../types';
 import { parseIPtoDecimal } from '../services/mlbApi';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, SPACING, RADIUS, FONT_SIZE } from '../constants';
+import { DataCard } from './DataCard';
 
 interface RecentFormCardProps {
   batterName: string;
@@ -11,35 +12,61 @@ interface RecentFormCardProps {
   pitcherForm: { l3: RecentPitcherStats; l5: RecentPitcherStats; l10: RecentPitcherStats } | null;
   batterSeason?: MatchupStats;
   pitcherSeason?: PitcherSeasonStats;
-  loading?: boolean;
 }
 
 type BatterPeriod = 'l7' | 'l15' | 'l30';
 type PitcherPeriod = 'l3' | 'l5' | 'l10';
 type Mode = 'batter' | 'pitcher';
 
-const BATTER_LABELS: Record<BatterPeriod, string> = { l7: 'L7', l15: 'L15', l30: 'L30' };
-const PITCHER_LABELS: Record<PitcherPeriod, string> = { l3: 'L3', l5: 'L5', l10: 'L10' };
+type Stat = { label: string; value: string | number; trend?: Trend };
+type Trend = { arrow: string; color: string } | null;
 
-// Returns ↑ ↓ → and a color comparing recent to season
-const trend = (
-  recent: number,
-  season: number,
-  higherIsBetter = true
-): { arrow: string; color: string } => {
-  if (season === 0 || !Number.isFinite(recent) || !Number.isFinite(season)) return { arrow: '—', color: COLORS.textMuted };
-  const diff = recent - season;
-  const pct = Math.abs(diff / season);
-  if (pct < 0.05) return { arrow: '→', color: COLORS.textMuted };
-  const improving = higherIsBetter ? diff > 0 : diff < 0;
-  return improving
+/** Recent value against the season's; within 5% counts as steady. */
+const trend = (recent: string, season: string | undefined, lowerIsBetter = false): Trend => {
+  const now = parseFloat(recent);
+  const usual = parseFloat(season ?? '');
+  if (!usual || Number.isNaN(now)) return null;
+  const change = (now - usual) / usual;
+  if (Math.abs(change) < 0.05) return { arrow: '→', color: COLORS.textMuted };
+  return change > 0 !== lowerIsBetter
     ? { arrow: '↑', color: COLORS.success }
     : { arrow: '↓', color: COLORS.danger };
 };
 
-const parseAvg = (s: string): number => {
-  const n = parseFloat(s.startsWith('.') ? '0' + s : s);
-  return isNaN(n) ? 0 : n;
+const batterView = (stats: RecentBatterStats, season?: MatchupStats) => {
+  const perAtBat = (n: number) => (stats.atBats > 0 ? `${((n / stats.atBats) * 100).toFixed(0)}%` : '—');
+  return {
+    summary: `${stats.games} games · ${stats.hits}-for-${stats.atBats}`,
+    main: (['avg', 'ops', 'obp', 'slg'] as const).map(
+      (key): Stat => ({ label: key.toUpperCase(), value: stats[key], trend: trend(stats[key], season?.[key]) })
+    ),
+    secondary: [
+      { label: 'HR', value: stats.homeRuns },
+      { label: 'RBI', value: stats.rbi },
+      { label: 'K%', value: perAtBat(stats.strikeouts) },
+      { label: 'BB%', value: perAtBat(stats.walks) },
+    ] as Stat[],
+  };
+};
+
+const pitcherView = (stats: RecentPitcherStats, season?: PitcherSeasonStats) => {
+  const innings = parseIPtoDecimal(stats.inningsPitched);
+  const per9 = (n: number) => (innings > 0 ? ((n / innings) * 9).toFixed(1) : '—');
+  return {
+    summary: `${stats.games} games · ${stats.inningsPitched} IP`,
+    main: [
+      { label: 'ERA', value: stats.era, trend: trend(stats.era, season?.era, true) },
+      { label: 'WHIP', value: stats.whip, trend: trend(stats.whip, season?.whip, true) },
+      { label: 'K/9', value: per9(stats.strikeouts) },
+      { label: 'BB/9', value: per9(stats.walks) },
+    ] as Stat[],
+    secondary: [
+      { label: 'K', value: stats.strikeouts },
+      { label: 'BB', value: stats.walks },
+      { label: 'H', value: stats.hits },
+      { label: 'ER', value: stats.earnedRuns },
+    ] as Stat[],
+  };
 };
 
 export const RecentFormCard: React.FC<RecentFormCardProps> = ({
@@ -49,232 +76,80 @@ export const RecentFormCard: React.FC<RecentFormCardProps> = ({
   pitcherForm,
   batterSeason,
   pitcherSeason,
-  loading = false,
 }) => {
   const [mode, setMode] = useState<Mode>('batter');
   const [batterPeriod, setBatterPeriod] = useState<BatterPeriod>('l15');
   const [pitcherPeriod, setPitcherPeriod] = useState<PitcherPeriod>('l5');
 
-  const noData = !batterForm && !pitcherForm;
+  const renderPeriods = <T extends string>(periods: readonly T[], current: T, onSelect: (period: T) => void) =>
+    periods.map((period) => (
+      <TouchableOpacity
+        key={period}
+        style={[styles.periodBtn, current === period && styles.periodBtnActive]}
+        onPress={() => onSelect(period)}
+      >
+        <Text style={[styles.periodBtnText, current === period && styles.periodBtnTextActive]}>
+          {period.toUpperCase()}
+        </Text>
+      </TouchableOpacity>
+    ));
 
-  const renderModeTab = (m: Mode, label: string) => (
-    <TouchableOpacity
-      key={m}
-      style={[styles.modeTab, mode === m && styles.modeTabActive]}
-      onPress={() => setMode(m)}
-    >
-      <Text style={[styles.modeTabText, mode === m && styles.modeTabTextActive]}>
-        {label}
-      </Text>
-    </TouchableOpacity>
-  );
-
-  const renderPeriodBtn = <T extends string>(
-    period: T,
-    current: T,
-    label: string,
-    onPress: () => void
-  ) => (
-    <TouchableOpacity
-      key={period}
-      style={[styles.periodBtn, current === period && styles.periodBtnActive]}
-      onPress={onPress}
-    >
-      <Text style={[styles.periodBtnText, current === period && styles.periodBtnTextActive]}>
-        {label}
-      </Text>
-    </TouchableOpacity>
-  );
-
-  const renderStatBox = (
-    value: string,
-    label: string,
-    arrow?: string,
-    arrowColor?: string
-  ) => (
-    <View style={styles.statBox}>
-      <View style={styles.statValueRow}>
-        <Text style={styles.statValue}>{value}</Text>
-        {arrow && arrow !== '—' && (
-          <Text style={[styles.trendArrow, { color: arrowColor }]}>{arrow}</Text>
-        )}
-      </View>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-
-  const renderBatterContent = () => {
-    if (!batterForm) {
-      return (
-        <View style={styles.centered}>
-          <Text style={styles.noDataText}>No batting game log available</Text>
-        </View>
-      );
-    }
-
-    const stats = batterForm[batterPeriod];
-    const kRate = stats.atBats > 0 ? ((stats.strikeouts / stats.atBats) * 100).toFixed(0) + '%' : '—';
-    const bbRate = stats.atBats > 0 ? ((stats.walks / stats.atBats) * 100).toFixed(0) + '%' : '—';
-
-    const avgT = batterSeason
-      ? trend(parseAvg(stats.avg), parseAvg(batterSeason.avg))
-      : undefined;
-    const opsT = batterSeason
-      ? trend(parseAvg(stats.ops), parseAvg(batterSeason.ops))
-      : undefined;
-    const obpT = batterSeason
-      ? trend(parseAvg(stats.obp), parseAvg(batterSeason.obp))
-      : undefined;
-    const slgT = batterSeason
-      ? trend(parseAvg(stats.slg), parseAvg(batterSeason.slg))
-      : undefined;
-
-    return (
-      <>
-        <Text style={styles.gamesLabel}>{stats.games} games · {stats.hits}-for-{stats.atBats}</Text>
-        <View style={styles.statGrid}>
-          {renderStatBox(stats.avg, 'AVG', avgT?.arrow, avgT?.color)}
-          {renderStatBox(stats.ops, 'OPS', opsT?.arrow, opsT?.color)}
-          {renderStatBox(stats.obp, 'OBP', obpT?.arrow, obpT?.color)}
-          {renderStatBox(stats.slg, 'SLG', slgT?.arrow, slgT?.color)}
-        </View>
-        <View style={styles.secondaryGrid}>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.homeRuns}</Text>
-            <Text style={styles.secondaryLabel}>HR</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.rbi}</Text>
-            <Text style={styles.secondaryLabel}>RBI</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{kRate}</Text>
-            <Text style={styles.secondaryLabel}>K%</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{bbRate}</Text>
-            <Text style={styles.secondaryLabel}>BB%</Text>
-          </View>
-        </View>
-      </>
-    );
-  };
-
-  const renderPitcherContent = () => {
-    if (!pitcherForm) {
-      return (
-        <View style={styles.centered}>
-          <Text style={styles.noDataText}>No pitching game log available</Text>
-        </View>
-      );
-    }
-
-    const stats = pitcherForm[pitcherPeriod];
-
-    const eraT = pitcherSeason
-      ? trend(parseFloat(stats.era), parseFloat(pitcherSeason.era), false)
-      : undefined;
-    const whipT = pitcherSeason
-      ? trend(parseFloat(stats.whip), parseFloat(pitcherSeason.whip), false)
-      : undefined;
-
-    const innings = parseIPtoDecimal(stats.inningsPitched);
-    const per9 = (count: number) => (innings > 0 ? ((count / innings) * 9).toFixed(1) : '—');
-
-    return (
-      <>
-        <Text style={styles.gamesLabel}>{stats.games} games · {stats.inningsPitched} IP</Text>
-        <View style={styles.statGrid}>
-          {renderStatBox(stats.era, 'ERA', eraT?.arrow, eraT?.color)}
-          {renderStatBox(stats.whip, 'WHIP', whipT?.arrow, whipT?.color)}
-          {renderStatBox(per9(stats.strikeouts), 'K/9')}
-          {renderStatBox(per9(stats.walks), 'BB/9')}
-        </View>
-        <View style={styles.secondaryGrid}>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.strikeouts}</Text>
-            <Text style={styles.secondaryLabel}>K</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.walks}</Text>
-            <Text style={styles.secondaryLabel}>BB</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.hits}</Text>
-            <Text style={styles.secondaryLabel}>H</Text>
-          </View>
-          <View style={styles.secondaryStat}>
-            <Text style={styles.secondaryValue}>{stats.earnedRuns}</Text>
-            <Text style={styles.secondaryLabel}>ER</Text>
-          </View>
-        </View>
-      </>
-    );
-  };
+  const view =
+    mode === 'batter'
+      ? batterForm && batterView(batterForm[batterPeriod], batterSeason)
+      : pitcherForm && pitcherView(pitcherForm[pitcherPeriod], pitcherSeason);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Recent Form</Text>
-      <Text style={styles.subtitle}>Arrows compare to full season · tap period to adjust window</Text>
+    <DataCard
+      title="Recent Form"
+      subtitle="Arrows compare to full season · tap period to adjust window"
+      empty={!batterForm && !pitcherForm && 'Game log data unavailable for this season'}
+    >
+      <View style={styles.modeTabs}>
+        {([['batter', batterName], ['pitcher', pitcherName]] as const).map(([m, name]) => (
+          <TouchableOpacity key={m} style={[styles.modeTab, mode === m && styles.modeTabActive]} onPress={() => setMode(m)}>
+            <Text style={[styles.modeTabText, mode === m && styles.modeTabTextActive]}>{name.split(' ').pop()}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color={COLORS.primary} />
-          <Text style={styles.statusText}>Loading game logs...</Text>
-        </View>
-      ) : noData ? (
-        <View style={styles.centered}>
-          <Text style={styles.noDataText}>Game log data unavailable for this season</Text>
-        </View>
-      ) : (
+      <View style={styles.periodRow}>
+        {mode === 'batter'
+          ? renderPeriods(['l7', 'l15', 'l30'], batterPeriod, setBatterPeriod)
+          : renderPeriods(['l3', 'l5', 'l10'], pitcherPeriod, setPitcherPeriod)}
+      </View>
+
+      {view ? (
         <>
-          {/* Mode tabs */}
-          <View style={styles.modeTabs}>
-            {renderModeTab('batter', batterName.split(' ').pop() ?? 'Batter')}
-            {renderModeTab('pitcher', pitcherName.split(' ').pop() ?? 'Pitcher')}
+          <Text style={styles.gamesLabel}>{view.summary}</Text>
+          <View style={styles.statGrid}>
+            {view.main.map((stat) => (
+              <View key={stat.label} style={styles.statBox}>
+                <View style={styles.statValueRow}>
+                  <Text style={styles.statValue}>{stat.value}</Text>
+                  {stat.trend && <Text style={[styles.trendArrow, { color: stat.trend.color }]}>{stat.trend.arrow}</Text>}
+                </View>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+              </View>
+            ))}
           </View>
-
-          {/* Period selector */}
-          <View style={styles.periodRow}>
-            {mode === 'batter'
-              ? (Object.keys(BATTER_LABELS) as BatterPeriod[]).map((p) =>
-                  renderPeriodBtn(p, batterPeriod, BATTER_LABELS[p], () => setBatterPeriod(p))
-                )
-              : (Object.keys(PITCHER_LABELS) as PitcherPeriod[]).map((p) =>
-                  renderPeriodBtn(p, pitcherPeriod, PITCHER_LABELS[p], () => setPitcherPeriod(p))
-                )}
+          <View style={styles.secondaryGrid}>
+            {view.secondary.map((stat) => (
+              <View key={stat.label} style={styles.secondaryStat}>
+                <Text style={styles.secondaryValue}>{stat.value}</Text>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+              </View>
+            ))}
           </View>
-
-          {mode === 'batter' ? renderBatterContent() : renderPitcherContent()}
         </>
+      ) : (
+        <Text style={styles.noDataText}>No {mode === 'batter' ? 'batting' : 'pitching'} game log available</Text>
       )}
-    </View>
+    </DataCard>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: COLORS.white,
-    margin: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    ...SHADOW.md,
-  },
-  title: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: SPACING.xs,
-  },
-  subtitle: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginBottom: SPACING.md,
-  },
-
-  // Mode tabs
   modeTabs: {
     flexDirection: 'row',
     backgroundColor: COLORS.background,
@@ -299,8 +174,6 @@ const styles = StyleSheet.create({
   modeTabTextActive: {
     color: COLORS.white,
   },
-
-  // Period buttons
   periodRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -326,16 +199,12 @@ const styles = StyleSheet.create({
   periodBtnTextActive: {
     color: COLORS.white,
   },
-
-  // Games summary line
   gamesLabel: {
     fontSize: FONT_SIZE.xs,
     color: COLORS.textMuted,
     textAlign: 'center',
     marginBottom: SPACING.sm,
   },
-
-  // 2x2 main stat grid
   statGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -370,8 +239,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     fontWeight: '600',
   },
-
-  // Secondary 4-stat row
   secondaryGrid: {
     flexDirection: 'row',
     justifyContent: 'space-around',
@@ -388,26 +255,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.textPrimary,
   },
-  secondaryLabel: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginTop: 2,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontWeight: '600',
-  },
-
-  // States
-  centered: {
-    alignItems: 'center',
-    paddingVertical: SPACING.lg,
-  },
-  statusText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    marginTop: SPACING.xs,
-  },
   noDataText: {
+    paddingVertical: SPACING.lg,
     fontSize: FONT_SIZE.sm,
     color: COLORS.textMuted,
     textAlign: 'center',

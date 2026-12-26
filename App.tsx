@@ -16,7 +16,6 @@ import {
 } from './src/screens';
 import { ErrorBoundary, WebContainer } from './src/components';
 import { WebDocumentHead } from './src/components/WebDocumentHead';
-import { COLORS } from './src/constants';
 import { RootStackParamList } from './src/types';
 import { Analytics } from '@vercel/analytics/react';
 
@@ -32,66 +31,55 @@ export default function App() {
           <Stack.Navigator
             initialRouteName="Home"
             screenOptions={{
-              headerStyle: {
-                backgroundColor: COLORS.primary,
-              },
-              headerTintColor: COLORS.white,
-              headerTitleStyle: {
-                fontWeight: 'bold',
-              },
-              headerBackTitle: '',
+              headerShown: false,
               animation: 'slide_from_right',
             }}
           >
-            <Stack.Screen
-              name="Home"
-              component={HomeScreen}
-              options={{ headerShown: false }}
-            />
+            <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen
               name="LiveScores"
               component={LiveScoresScreen}
-              options={{ title: 'Live Scores', headerShown: false }}
+              options={{ title: 'Live Scores' }}
             />
             <Stack.Screen
               name="BatterMatchup"
               component={BatterMatchupScreen}
-              options={{ title: 'Batter Matchups', headerShown: false }}
+              options={{ title: 'Batter Matchups' }}
             />
             <Stack.Screen
               name="PitcherMatchup"
               component={PitcherMatchupScreen}
-              options={{ title: 'Pitcher Matchups', headerShown: false }}
+              options={{ title: 'Pitcher Matchups' }}
             />
             <Stack.Screen
               name="MatchupDetail"
               component={MatchupDetailScreen}
-              options={{ title: 'Matchup Details', headerShown: false }}
+              options={{ title: 'Matchup Details' }}
             />
             <Stack.Screen
               name="GamePrediction"
               component={GamePredictionScreen}
-              options={{ title: 'Game Prediction', headerShown: false }}
+              options={{ title: 'Game Prediction' }}
             />
             <Stack.Screen
               name="PlayerBackCard"
               component={PlayerBackCardScreen}
-              options={{ title: 'Player Card', headerShown: false }}
+              options={{ title: 'Player Card' }}
             />
             <Stack.Screen
               name="PredictionHistory"
               component={PredictionHistoryScreen}
-              options={{ title: 'Prediction Record', headerShown: false }}
+              options={{ title: 'Prediction Record' }}
             />
             <Stack.Screen
               name="SeasonBuilder"
               component={SeasonBuilderScreen}
-              options={{ title: 'Season Builder', headerShown: false }}
+              options={{ title: 'Season Builder' }}
             />
             <Stack.Screen
               name="SeasonSim"
               component={SeasonSimScreen}
-              options={{ title: 'Season Sim', headerShown: false }}
+              options={{ title: 'Season Sim' }}
             />
           </Stack.Navigator>
         </NavigationContainer>

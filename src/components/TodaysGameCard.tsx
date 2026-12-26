@@ -5,7 +5,7 @@ import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../consta
 import { NO_GAME_SCHEDULED_TODAY } from '../services/mlbApi';
 import { useTodaysGame, useGameLineup } from '../hooks';
 import { TodaysGame, Player, LineupPlayer } from '../types';
-import { formatGameTime } from '../utils/format';
+import { formatGameTime, surname } from '../utils/format';
 import { PulsingDot } from './PulsingDot';
 import { TeamLogo } from './TeamLogo';
 import { SkeletonGameCard } from './SkeletonLoader';
@@ -76,7 +76,7 @@ const StarterColumn: React.FC<{
       <>
         <TouchableOpacity onPress={() => onPress(pitcher.id)} activeOpacity={0.75}>
           <Text style={styles.pitcherColName} numberOfLines={1} ellipsizeMode="tail">
-            {pitcher.fullName.split(' ').slice(1).join(' ') || pitcher.fullName}
+            {surname(pitcher.fullName)}
           </Text>
         </TouchableOpacity>
         {hand && <Text style={styles.pitcherHandLabel}>{hand === 'R' ? 'RHP' : 'LHP'}</Text>}
@@ -367,8 +367,6 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontWeight: '800',
   },
-
-  // ── Dual pitcher row (compact) ───────────────────────────────────────────
   dualPitcherRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
@@ -415,8 +413,6 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 2,
   },
-
-  // ── Lineup section (compact) ─────────────────────────────────────────────
   lineupSection: {
     flex: 1,
     overflow: 'hidden',
