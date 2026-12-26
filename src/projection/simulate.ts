@@ -175,6 +175,8 @@ export const simulateSeason = (
   const games = schedule
     .map((g) => [idx.get(g.home), idx.get(g.away)])
     .filter((g): g is [number, number] => g[0] != null && g[1] != null);
+  const homeIdx = Int32Array.from(games, (g) => g[0]);
+  const awayIdx = Int32Array.from(games, (g) => g[1]);
 
   const teamInfo = ratings.map((r) => teams.find((t) => t.id === r.teamId));
   const divisions = new Map<string, number[]>();
@@ -189,28 +191,77 @@ export const simulateSeason = (
   const playoffs = new Array(n).fill(0);
   const totalWins = new Array(n).fill(0);
 
-  const simRatings = ratings.map((r) => ({ ...r }));
-  const wins = new Array(n).fill(0);
-  const tiebreak = new Array(n).fill(0);
+  const wins = new Array<number>(n).fill(0);
+  const tiebreak = new Array<number>(n).fill(0);
 
   // Pythagenpat exponent barely moves game to game; fixing it at the league level halves the math.
   const exponent = Math.pow(2 * (lg.runsPerTeam / 162), 0.287);
 
+  // expectedRuns() is a product of independent factors, so (runsB / runsA) ^ exponent is a product of
+  // each factor raised to the exponent. Raising the factors once, outside the game loop, replaces a
+  // Math.pow per game with multiplications. Keep in step with expectedRuns(); the tests compare them.
+  const pow = (x: number) => Math.pow(x, exponent);
+  // Flat typed arrays, `width` starters per team: cumulative start share, pitching factor and whether
+  // he throws left-handed.
+  const width = Math.max(...ratings.map((r) => r.starters.length));
+  const cumShare = new Float64Array(n * width).fill(Infinity);
+  const pitchPow = new Float64Array(n * width);
+  const lefty = new Uint8Array(n * width);
+  // Per batting team, by the opposing starter's hand: [vs. right, vs. left].
+  const platoonPow = new Float64Array(n * 2);
+  ratings.forEach((r, i) => {
+    let acc = 0;
+    r.starters.forEach((s, j) => {
+      acc += s.share;
+      // The last starter takes any rounding remainder, so a draw always finds someone.
+      cumShare[i * width + j] = j === r.starters.length - 1 ? Infinity : acc;
+      pitchPow[i * width + j] = pow(
+        (o.starterShare * s.ra9 + (1 - o.starterShare) * r.bullpenRa9) / r.avgGameRa9,
+      );
+      lefty[i * width + j] = s.throws === 'L' ? 1 : 0;
+    });
+    [r.lineupLeftShare, 1 - r.lineupLeftShare].forEach((advantaged, j) => {
+      platoonPow[i * 2 + j] = pow(1 + o.starterShare * o.platoonEdge * (advantaged - 0.5) * 2);
+    });
+  });
+  // Where to start looking for a draw in [k / BUCKETS, (k + 1) / BUCKETS). Nearly every bucket lies inside
+  // one starter's share, so the scan below almost never moves and the CPU can predict it.
+  const BUCKETS = 256;
+  const firstStarter = new Int32Array(n * BUCKETS);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0, j = i * width; k < BUCKETS; k++) {
+      while (k / BUCKETS >= cumShare[j]) j++;
+      firstStarter[i * BUCKETS + k] = j;
+    }
+  }
+  const awayEdgePow = pow(1 / (o.homeEdge * o.homeEdge));
+  const offensePow = new Float64Array(n);
+  const defensePow = new Float64Array(n);
+
   for (let s = 0; s < o.sims; s++) {
     for (let i = 0; i < n; i++) {
-      simRatings[i].runsPerGame = ratings[i].runsPerGame * (1 + o.talentSd * normal(rand));
-      simRatings[i].allowedPerGame = ratings[i].allowedPerGame * (1 + o.talentSd * normal(rand));
+      offensePow[i] = pow(ratings[i].runsPerGame * (1 + o.talentSd * normal(rand)));
+      defensePow[i] = pow(ratings[i].allowedPerGame * (1 + o.talentSd * normal(rand)));
       wins[i] = 0;
       tiebreak[i] = rand();
     }
-    for (const [h, a] of games) {
-      const home = simRatings[h];
-      const away = simRatings[a];
-      const hs = pickStarter(home.starters, rand());
-      const as = pickStarter(away.starters, rand());
-      const p = gameWinProb(expectedRuns(home, away, as, true, o), expectedRuns(away, home, hs, false, o), exponent);
-      if (rand() < p) wins[h]++;
-      else wins[a]++;
+    for (let g = 0; g < homeIdx.length; g++) {
+      const h = homeIdx[g];
+      const a = awayIdx[g];
+      // Index of each team's starter, drawn by rotation share.
+      const rh = rand();
+      let hs = firstStarter[h * BUCKETS + ((rh * BUCKETS) | 0)];
+      while (rh >= cumShare[hs]) hs++;
+      const ra = rand();
+      let as = firstStarter[a * BUCKETS + ((ra * BUCKETS) | 0)];
+      while (ra >= cumShare[as]) as++;
+      const homePow = offensePow[h] * defensePow[a] * pitchPow[as] * platoonPow[h * 2 + lefty[as]];
+      const awayPow = offensePow[a] * defensePow[h] * pitchPow[hs] * platoonPow[a * 2 + lefty[hs]] * awayEdgePow;
+      // Same as gameWinProb(home, away): 1 / (1 + (away / home) ^ exponent).
+      // Added rather than branched on: a coin-flip branch is mispredicted half the time.
+      const homeWin = Number(rand() < homePow / (homePow + awayPow));
+      wins[h] += homeWin;
+      wins[a] += 1 - homeWin;
     }
 
     const rank = (a: number, b: number) => wins[b] - wins[a] || tiebreak[b] - tiebreak[a];

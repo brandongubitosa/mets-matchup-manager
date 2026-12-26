@@ -1,7 +1,16 @@
 import projectionJson from '../../data/projectionData.json';
 import type { ProjectionData } from '../../types/projection';
 import { buildLeagueContext, projectSeason, simulateSeason, summarizeOutlook, teamGameOutlook } from '../../projection';
-import { buildTeamRating, expectedHomeWinProb, gameWinProb, mulberry32 } from '../../projection/simulate';
+import {
+  SIM_DEFAULTS,
+  buildTeamRating,
+  expectedHomeWinProb,
+  expectedRuns,
+  gameWinProb,
+  mulberry32,
+  normal,
+  pickStarter,
+} from '../../projection/simulate';
 
 const data = projectionJson as unknown as ProjectionData;
 const lg = buildLeagueContext(data.league, data.season);
@@ -65,6 +74,41 @@ describe('season simulation', () => {
   it('is deterministic for a fixed seed', () => {
     const again = simulateSeason(projections, data.teams, data.schedule, lg, { sims: 400 });
     expect(again.teams.map((t) => t.meanWins)).toEqual(result.teams.map((t) => t.meanWins));
+  });
+});
+
+describe('optimized game loop', () => {
+  // simulateSeason() precomputes the factors of expectedRuns(). Replaying the same random draws through
+  // the plain functions must give exactly the same wins.
+  it('matches a plain game-by-game simulation', () => {
+    const o = { ...SIM_DEFAULTS, sims: 20 };
+    const rand = mulberry32(o.seed);
+    const ratings = projections.map((p) => buildTeamRating(p, lg, o.starterShare));
+    const index = new Map(ratings.map((r, i) => [r.teamId, i]));
+    const exponent = Math.pow(2 * (lg.runsPerTeam / 162), 0.287);
+    const wins = ratings.map(() => 0);
+    for (let s = 0; s < o.sims; s++) {
+      const drawn = ratings.map((r) => {
+        const runsPerGame = r.runsPerGame * (1 + o.talentSd * normal(rand));
+        const allowedPerGame = r.allowedPerGame * (1 + o.talentSd * normal(rand));
+        rand(); // tiebreak
+        return { ...r, runsPerGame, allowedPerGame };
+      });
+      for (const g of data.schedule) {
+        const h = index.get(g.home)!;
+        const a = index.get(g.away)!;
+        const hs = pickStarter(drawn[h].starters, rand());
+        const as = pickStarter(drawn[a].starters, rand());
+        const p = gameWinProb(
+          expectedRuns(drawn[h], drawn[a], as, true, o),
+          expectedRuns(drawn[a], drawn[h], hs, false, o),
+          exponent,
+        );
+        wins[rand() < p ? h : a]++;
+      }
+    }
+    const result = simulateSeason(projections, data.teams, data.schedule, lg, { sims: o.sims });
+    expect(result.teams.map((t) => t.meanWins)).toEqual(wins.map((w) => w / o.sims));
   });
 });
 
