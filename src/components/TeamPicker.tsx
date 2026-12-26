@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { COLORS, SPACING, RADIUS, FONT_SIZE, TEAM_LIST } from '../constants';
 import { TeamLogo } from './TeamLogo';
 
 interface TeamPickerProps {
@@ -14,10 +14,7 @@ export const TeamPicker: React.FC<TeamPickerProps> = ({
   onSelectTeam,
   excludeTeamId,
 }) => {
-  const teams = Object.entries(MLB_TEAMS)
-    .map(([id, team]) => ({ id: parseInt(id), ...team }))
-    .filter((team) => !excludeTeamId || team.id !== excludeTeamId)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const teams = TEAM_LIST.filter((team) => team.id !== excludeTeamId);
 
   return (
     <View style={styles.container}>
@@ -34,7 +31,6 @@ export const TeamPicker: React.FC<TeamPickerProps> = ({
               style={[
                 styles.teamCell,
                 isSelected && styles.teamCellSelected,
-                Platform.OS === 'web' ? { cursor: 'pointer' as unknown as undefined } : {},
               ]}
               onPress={() => onSelectTeam(team.id)}
               activeOpacity={0.7}

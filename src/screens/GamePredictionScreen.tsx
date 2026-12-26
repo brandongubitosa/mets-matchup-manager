@@ -1,27 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
-import { AnimatedCard, TeamLogo, BullpenFatigueCard, WeatherCard, UmpireCard } from '../components';
+import { AnimatedCard, BullpenFatigueCard, ScreenHeader, TeamLogo, UmpireCard, WeatherCard } from '../components';
 import {
   GamePredictionScreenNavigationProp,
   GamePredictionScreenRouteProp,
   GamePredictionResult,
   BatterPredictionItem,
-  LiveGameState,
   TeamBullpenStatus,
+  TeamPredictionData,
+  TeamStaffStats,
 } from '../types';
-import { predictGame, getTeamBullpenFatigue, getGameWeather, GameWeather, getUmpireStats, UmpireStats } from '../services/mlbApi';
+import {
+  getGameWeather,
+  getLiveScores,
+  getTeamBullpenFatigue,
+  getUmpireStats,
+  predictGame,
+  type GameWeather,
+  type UmpireStats,
+} from '../services/mlbApi';
 import { savePredictionRecord } from '../services/storage';
-import { formatLocalDateYMD } from '../services/mlbApi';
+import { confidenceLevel } from '../utils/confidence';
+import { formTag } from '../utils/form';
+import { toPredictionRecord } from '../utils/predictionRecord';
 
 type Props = {
   navigation: GamePredictionScreenNavigationProp;
@@ -111,59 +114,46 @@ const barStyles = StyleSheet.create({
 
 const PitcherStatsCard: React.FC<{
   label: string;
-  name: string;
-  hand?: string;
-  era: string;
-  whip: string;
-  strikeouts: number;
-  fip?: string;
-  isWinner: boolean;
+  team: TeamPredictionData;
+  hasEdge: boolean;
   onPress?: () => void;
-}> = ({ label, name, hand, era, whip, strikeouts, fip, isWinner, onPress }) => {
-  const inner = (
-    <View style={[pitcherStyles.card, isWinner && pitcherStyles.winnerCard]}>
-      {isWinner && (
-        <View style={pitcherStyles.winnerBadge}>
-          <Text style={pitcherStyles.winnerBadgeText}>EDGE</Text>
+}> = ({ label, team: { pitcher, pitcherStats }, hasEdge, onPress }) => {
+  const hand = pitcher?.pitchHand?.code;
+  const stats = [
+    ['ERA', pitcherStats?.era ?? '—'],
+    ...(pitcherStats?.fip ? [['FIP', pitcherStats.fip]] : []),
+    ['WHIP', pitcherStats?.whip ?? '—'],
+    ['K', pitcherStats?.strikeouts ?? '—'],
+  ];
+  return (
+    <TouchableOpacity
+      style={[pitcherStyles.card, hasEdge && pitcherStyles.edgeCard]}
+      activeOpacity={0.85}
+      onPress={onPress}
+      disabled={!onPress}
+    >
+      {hasEdge && (
+        <View style={pitcherStyles.edgeBadge}>
+          <Text style={pitcherStyles.edgeBadgeText}>EDGE</Text>
         </View>
       )}
       <Text style={pitcherStyles.label}>{label}</Text>
-      <Text style={pitcherStyles.name} numberOfLines={1}>{name}</Text>
+      <Text style={pitcherStyles.name} numberOfLines={1}>{pitcher?.fullName ?? 'TBD'}</Text>
       {hand && (
         <View style={pitcherStyles.handBadge}>
           <Text style={pitcherStyles.handText}>{hand === 'R' ? 'RHP' : 'LHP'}</Text>
         </View>
       )}
       <View style={pitcherStyles.stats}>
-        <View style={pitcherStyles.stat}>
-          <Text style={[pitcherStyles.statVal, isWinner && pitcherStyles.winnerText]}>{era}</Text>
-          <Text style={pitcherStyles.statLabel}>ERA</Text>
-        </View>
-        {fip && (
-          <View style={pitcherStyles.stat}>
-            <Text style={[pitcherStyles.statVal, isWinner && pitcherStyles.winnerText]}>{fip}</Text>
-            <Text style={pitcherStyles.statLabel}>FIP</Text>
+        {stats.map(([name, value]) => (
+          <View key={name} style={pitcherStyles.stat}>
+            <Text style={[pitcherStyles.statVal, hasEdge && pitcherStyles.edgeText]}>{value}</Text>
+            <Text style={pitcherStyles.statLabel}>{name}</Text>
           </View>
-        )}
-        <View style={pitcherStyles.stat}>
-          <Text style={[pitcherStyles.statVal, isWinner && pitcherStyles.winnerText]}>{whip}</Text>
-          <Text style={pitcherStyles.statLabel}>WHIP</Text>
-        </View>
-        <View style={pitcherStyles.stat}>
-          <Text style={[pitcherStyles.statVal, isWinner && pitcherStyles.winnerText]}>{strikeouts}</Text>
-          <Text style={pitcherStyles.statLabel}>K</Text>
-        </View>
+        ))}
       </View>
-    </View>
+    </TouchableOpacity>
   );
-  if (onPress) {
-    return (
-      <TouchableOpacity style={{ flex: 1 }} activeOpacity={0.85} onPress={onPress}>
-        {inner}
-      </TouchableOpacity>
-    );
-  }
-  return inner;
 };
 
 const pitcherStyles = StyleSheet.create({
@@ -171,18 +161,19 @@ const pitcherStyles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.md,
-    padding: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
     alignItems: 'center',
     ...SHADOW.sm,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     position: 'relative',
   },
-  winnerCard: {
+  edgeCard: {
     borderColor: COLORS.success,
     borderWidth: 2,
   },
-  winnerBadge: {
+  edgeBadge: {
     position: 'absolute',
     top: -10,
     backgroundColor: COLORS.success,
@@ -190,7 +181,7 @@ const pitcherStyles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: RADIUS.full,
   },
-  winnerBadgeText: {
+  edgeBadgeText: {
     color: COLORS.white,
     fontSize: FONT_SIZE.xs,
     fontWeight: '800',
@@ -225,17 +216,18 @@ const pitcherStyles = StyleSheet.create({
   },
   stats: {
     flexDirection: 'row',
-    gap: SPACING.md,
+    alignSelf: 'stretch',
+    justifyContent: 'space-around',
   },
   stat: {
     alignItems: 'center',
   },
   statVal: {
-    fontSize: FONT_SIZE.lg,
+    fontSize: FONT_SIZE.md,
     fontWeight: '800',
     color: COLORS.textPrimary,
   },
-  winnerText: {
+  edgeText: {
     color: COLORS.success,
   },
   statLabel: {
@@ -245,21 +237,13 @@ const pitcherStyles = StyleSheet.create({
   },
 });
 
-
 const opsSourceLabel = (item: BatterPredictionItem): string => {
   const hasH2H = item.h2hAtBats >= 2;
-  const hasRecent = !!item.recentOPS && !!item.recentGames && item.recentGames >= 3;
+  const hasRecent = item.recentOPS !== undefined;
   if (hasH2H && hasRecent) return 'H2H Blend';
   if (hasH2H) return 'H2H+Season';
   if (hasRecent) return 'L15 Blend';
   return 'Season';
-};
-
-const formTag = (item: BatterPredictionItem): 'hot' | 'cold' | null => {
-  if (!item.recentOPS || !item.recentGames || item.recentGames < 3) return null;
-  if (item.recentOPS > item.seasonOPS + 0.050) return 'hot';
-  if (item.recentOPS < item.seasonOPS - 0.050) return 'cold';
-  return null;
 };
 
 const LineupRow: React.FC<{ item: BatterPredictionItem; rank: number; onPress?: () => void }> = ({
@@ -348,6 +332,30 @@ const lineupStyles = StyleSheet.create({
   },
 });
 
+/** One team's season pitching; `other` is the opponent's, to highlight the lower ERA. */
+const StaffColumn: React.FC<{ abbr: string; stats: TeamStaffStats | null; other: TeamStaffStats | null }> = ({
+  abbr,
+  stats,
+  other,
+}) => (
+  <View style={styles.bullpenCard}>
+    <Text style={styles.bullpenTeam}>{abbr}</Text>
+    {stats ? (
+      ([['ERA', stats.era], ['WHIP', stats.whip], ['K', stats.strikeouts]] as const).map(([label, value]) => {
+        const better = label === 'ERA' && parseFloat(stats.era) < parseFloat(other?.era ?? '99');
+        return (
+          <View key={label} style={styles.bullpenStat}>
+            <Text style={styles.bullpenStatLabel}>{label}</Text>
+            <Text style={[styles.bullpenStatValue, better && styles.bullpenEdge]}>{value}</Text>
+          </View>
+        );
+      })
+    ) : (
+      <Text style={styles.bullpenNA}>N/A</Text>
+    )}
+  </View>
+);
+
 export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => {
   const {
     teamId,
@@ -381,28 +389,12 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [umpire, setUmpire] = useState<UmpireStats | null>(null);
   const [umpireLoading, setUmpireLoading] = useState(true);
-  const [umpireNoData, setUmpireNoData] = useState(false);
 
-  // Auto-save a prediction record the first time a pre-game result is computed.
+  // Storage keeps the first prediction saved for each game.
   useEffect(() => {
-    if (!prediction || !gameId || prediction.isLive) return;
-    savePredictionRecord({
-      gameId,
-      date: formatLocalDateYMD(new Date()),
-      homeTeamId,
-      homeTeamName,
-      awayTeamId,
-      awayTeamName,
-      predictedWinner: prediction.predictedWinner,
-      homeWinProbability: prediction.homeWinProbability,
-      confidence: prediction.confidence,
-      actualWinner: null,
-      actualHomeScore: null,
-      actualAwayScore: null,
-      isCorrect: null,
-      savedAt: new Date().toISOString(),
-    });
-  }, [prediction, gameId, homeTeamId, homeTeamName, awayTeamId, awayTeamName]);
+    if (!prediction?.canRecord || prediction.isLive || !gameId) return;
+    savePredictionRecord(toPredictionRecord(gameId, prediction));
+  }, [prediction, gameId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -446,7 +438,11 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
 
     const fetchWeather = async () => {
       setWeatherLoading(true);
-      const result = await getGameWeather(homeTeamId);
+      const scores = await getLiveScores();
+      const scheduled = scores.success ? scores.data.find((g) => g.gamePk === gameId) : undefined;
+      const result = scheduled
+        ? await getGameWeather(homeTeamId, scheduled.gameDate)
+        : { success: false as const };
       if (!cancelled) {
         setWeather(result.success ? result.data : null);
         setWeatherLoading(false);
@@ -455,18 +451,13 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
 
     const fetchUmpire = async () => {
       if (!gameId) {
-        setUmpireNoData(true);
         setUmpireLoading(false);
         return;
       }
       setUmpireLoading(true);
       const result = await getUmpireStats(gameId);
       if (!cancelled) {
-        if (result.success) {
-          setUmpire(result.data);
-        } else {
-          setUmpireNoData(true);
-        }
+        setUmpire(result.success ? result.data : null);
         setUmpireLoading(false);
       }
     };
@@ -478,16 +469,15 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
     return () => { cancelled = true; };
   }, [homeTeamId, awayTeamId, homePitcherId, awayPitcherId, gameId, retryKey]);
 
+  const goBack = () => navigation.goBack();
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <LinearGradient colors={[COLORS.primaryDark, COLORS.primary]} style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>{'< Back'}</Text>
-          </TouchableOpacity>
+        <ScreenHeader onBack={goBack}>
           <Text style={styles.headerTitle}>Game Prediction</Text>
           <Text style={styles.headerSubtitle}>{awayAbbr} @ {homeAbbr}</Text>
-        </LinearGradient>
+        </ScreenHeader>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
           <Text style={styles.loadingText}>Analyzing matchup...</Text>
@@ -502,11 +492,7 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
   if (error || !prediction) {
     return (
       <SafeAreaView style={styles.container}>
-        <LinearGradient colors={[COLORS.primaryDark, COLORS.primary]} style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>{'< Back'}</Text>
-          </TouchableOpacity>
-        </LinearGradient>
+        <ScreenHeader onBack={goBack} />
         <View style={styles.errorContainer}>
           <Text style={styles.errorIcon}>!</Text>
           <Text style={styles.errorText}>{error ?? 'Something went wrong'}</Text>
@@ -514,7 +500,7 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
             <TouchableOpacity style={styles.retryBtn} onPress={() => setRetryKey(k => k + 1)}>
               <Text style={styles.retryBtnText}>Try Again</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.retryBtn, styles.retryBtnSecondary]} onPress={() => navigation.goBack()}>
+            <TouchableOpacity style={[styles.retryBtn, styles.retryBtnSecondary]} onPress={goBack}>
               <Text style={[styles.retryBtnText, styles.retryBtnTextSecondary]}>Go Back</Text>
             </TouchableOpacity>
           </View>
@@ -523,32 +509,52 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
     );
   }
 
-  const { homeTeam, awayTeam, predictedWinner, homeWinProbability, confidence, keyFactors, isLive, liveGameState, parkFactor } = prediction;
+  const {
+    homeTeam,
+    awayTeam,
+    predictedWinner,
+    homeWinProbability,
+    confidence,
+    keyFactors,
+    isLive,
+    liveGameState,
+    parkFactor,
+    starterEdge,
+    missingData,
+  } = prediction;
   const winner = predictedWinner === 'home' ? homeTeam : awayTeam;
-  const winnerAbbr = predictedWinner === 'home' ? homeAbbr : awayAbbr;
-  const confidenceLabel =
-    confidence >= 0.4 ? 'High Confidence' :
-    confidence >= 0.2 ? 'Moderate Confidence' :
-    'Toss-Up';
+  const winPct = Math.round((predictedWinner === 'home' ? homeWinProbability : 1 - homeWinProbability) * 100);
+  const level = confidenceLevel(confidence);
 
-  const homePitcherEdge = predictedWinner === 'home';
-  const gpParams = route.params;
+  const sides = [
+    { side: 'away' as const, team: awayTeam, opponent: homeTeam, abbr: awayAbbr, label: 'Away' },
+    { side: 'home' as const, team: homeTeam, opponent: awayTeam, abbr: homeAbbr, label: 'Home' },
+  ];
+
+  /** The starter against the opposing leadoff hitter, or his own card while there is no lineup. */
+  const openStarter = (team: TeamPredictionData, opponent: TeamPredictionData) => {
+    const { pitcher } = team;
+    if (!pitcher) return undefined;
+    return () =>
+      opponent.batters.length > 0
+        ? navigation.navigate('MatchupDetail', {
+            batterId: opponent.batters[0].id,
+            pitcherId: pitcher.id,
+            mode: 'pitcher',
+          })
+        : navigation.navigate('PlayerBackCard', {
+            playerId: pitcher.id,
+            gameTeams: [homeTeam, awayTeam].map((t) => ({ id: t.teamId, name: t.teamName })),
+            backToGamePrediction: route.params,
+          });
+  };
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView>
-        {/* Header */}
-        <LinearGradient
-          colors={[COLORS.primaryDark, COLORS.primary, COLORS.primaryLight]}
-          style={styles.header}
-        >
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>{'< Back'}</Text>
-          </TouchableOpacity>
-
+        <ScreenHeader onBack={goBack}>
           <Text style={styles.headerTitle}>Game Prediction</Text>
           <Text style={styles.headerSubtitle}>{awayAbbr} @ {homeAbbr}</Text>
-
           <WinProbabilityBar
             homeProb={homeWinProbability}
             homeAbbr={homeAbbr}
@@ -556,9 +562,8 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
             homeTeamId={homeTeamId}
             awayTeamId={awayTeamId}
           />
-        </LinearGradient>
+        </ScreenHeader>
 
-        {/* Live Game Banner */}
         {isLive && liveGameState && (
           <AnimatedCard delay={0}>
             <View style={styles.liveCard}>
@@ -593,7 +598,6 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
           </AnimatedCard>
         )}
 
-        {/* Predicted Winner */}
         <AnimatedCard delay={isLive ? 80 : 0}>
           <View style={styles.winnerSection}>
             <Text style={styles.winnerLabel}>PREDICTED WINNER</Text>
@@ -602,26 +606,21 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
               <View style={styles.winnerInfo}>
                 <Text style={styles.winnerName}>{winner.teamName}</Text>
                 <View style={styles.confidenceRow}>
-                  <View style={[styles.confidenceBadge, {
-                    backgroundColor: confidence >= 0.4 ? COLORS.successLight :
-                      confidence >= 0.2 ? COLORS.warningLight : COLORS.borderLight,
-                  }]}>
-                    <Text style={[styles.confidenceText, {
-                      color: confidence >= 0.4 ? COLORS.success :
-                        confidence >= 0.2 ? COLORS.warning : COLORS.gray,
-                    }]}>
-                      {confidenceLabel}
+                  <View style={[styles.confidenceBadge, { backgroundColor: `${level.color}20` }]}>
+                    <Text style={[styles.confidenceText, { color: level.color }]}>
+                      {level.label === 'Toss-Up' ? level.label : `${level.label} Confidence`}
                     </Text>
                   </View>
-                  <Text style={styles.winPct}>
-                    {predictedWinner === 'home'
-                      ? `${Math.round(homeWinProbability * 100)}%`
-                      : `${Math.round((1 - homeWinProbability) * 100)}%`} to win
-                  </Text>
+                  <Text style={styles.winPct}>{winPct}% to win</Text>
                 </View>
               </View>
             </View>
 
+            {missingData && (
+              <Text style={styles.disclaimerText}>
+                Some stats failed to load, so league averages were used. This prediction won't count toward your record.
+              </Text>
+            )}
             <View style={styles.disclaimer}>
               <Text style={styles.disclaimerText}>
                 Model: batting-order-weighted OPS · 15-day form · H2H history · platoon splits · FIP/ERA/WHIP/K · Pythagorean run differential · last-10 momentum · park factor ({parkFactor.toFixed(2)}){isLive ? ' · live score' : ''}
@@ -630,145 +629,47 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
           </View>
         </AnimatedCard>
 
-        {/* Weather */}
         <AnimatedCard delay={90}>
           <WeatherCard weather={weather} loading={weatherLoading} />
         </AnimatedCard>
 
-        {/* Umpire */}
         <AnimatedCard delay={95}>
-          <UmpireCard stats={umpire} loading={umpireLoading} noData={umpireNoData} />
+          <UmpireCard stats={umpire} loading={umpireLoading} />
         </AnimatedCard>
 
-        {/* Pitching Matchup */}
         {(homeTeam.pitcher || awayTeam.pitcher) && (
           <AnimatedCard delay={100}>
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Pitching Matchup</Text>
               <View style={styles.pitcherRow}>
-                <PitcherStatsCard
-                  label={`${awayAbbr} (Away)`}
-                  name={awayTeam.pitcher?.fullName ?? 'TBD'}
-                  hand={awayTeam.pitcher?.pitchHand?.code}
-                  era={awayTeam.pitcherStats?.era ?? '—'}
-                  fip={awayTeam.pitcherStats?.fip}
-                  whip={awayTeam.pitcherStats?.whip ?? '—'}
-                  strikeouts={awayTeam.pitcherStats?.strikeouts ?? 0}
-                  isWinner={!homePitcherEdge && !!awayTeam.pitcherStats}
-                  onPress={
-                    awayTeam.pitcher && homeTeam.batters.length > 0
-                      ? () =>
-                          navigation.navigate('MatchupDetail', {
-                            batterId: homeTeam.batters[0].id,
-                            pitcherId: awayTeam.pitcher!.id,
-                            mode: 'pitcher',
-                          })
-                      : awayTeam.pitcher
-                      ? () =>
-                          navigation.navigate('PlayerBackCard', {
-                            playerId: awayTeam.pitcher!.id,
-                            opponentTeamId: homeTeam.teamId,
-                            opponentTeamName: homeTeam.teamName,
-                            backToGamePrediction: gpParams,
-                          })
-                      : undefined
-                  }
-                />
-                <PitcherStatsCard
-                  label={`${homeAbbr} (Home)`}
-                  name={homeTeam.pitcher?.fullName ?? 'TBD'}
-                  hand={homeTeam.pitcher?.pitchHand?.code}
-                  era={homeTeam.pitcherStats?.era ?? '—'}
-                  fip={homeTeam.pitcherStats?.fip}
-                  whip={homeTeam.pitcherStats?.whip ?? '—'}
-                  strikeouts={homeTeam.pitcherStats?.strikeouts ?? 0}
-                  isWinner={homePitcherEdge && !!homeTeam.pitcherStats}
-                  onPress={
-                    homeTeam.pitcher && awayTeam.batters.length > 0
-                      ? () =>
-                          navigation.navigate('MatchupDetail', {
-                            batterId: awayTeam.batters[0].id,
-                            pitcherId: homeTeam.pitcher!.id,
-                            mode: 'pitcher',
-                          })
-                      : homeTeam.pitcher
-                      ? () =>
-                          navigation.navigate('PlayerBackCard', {
-                            playerId: homeTeam.pitcher!.id,
-                            opponentTeamId: awayTeam.teamId,
-                            opponentTeamName: awayTeam.teamName,
-                            backToGamePrediction: gpParams,
-                          })
-                      : undefined
-                  }
-                />
+                {sides.map(({ side, team, opponent, abbr, label }) => (
+                  <PitcherStatsCard
+                    key={side}
+                    label={`${abbr} (${label})`}
+                    team={team}
+                    hasEdge={starterEdge === side}
+                    onPress={openStarter(team, opponent)}
+                  />
+                ))}
               </View>
             </View>
           </AnimatedCard>
         )}
 
-        {/* Pitching comparison (team staff) */}
         {(homeTeam.staffStats || awayTeam.staffStats) && (
           <AnimatedCard delay={150}>
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Pitching comparison</Text>
               <View style={styles.bullpenRow}>
-                {/* Away */}
-                <View style={styles.bullpenCard}>
-                  <Text style={styles.bullpenTeam}>{awayAbbr}</Text>
-                  {awayTeam.staffStats ? (
-                    <>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>ERA</Text>
-                        <Text style={styles.bullpenStatValue}>{awayTeam.staffStats.era}</Text>
-                      </View>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>WHIP</Text>
-                        <Text style={styles.bullpenStatValue}>{awayTeam.staffStats.whip}</Text>
-                      </View>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>K</Text>
-                        <Text style={styles.bullpenStatValue}>{awayTeam.staffStats.strikeouts}</Text>
-                      </View>
-                    </>
-                  ) : (
-                    <Text style={styles.bullpenNA}>N/A</Text>
-                  )}
-                </View>
+                <StaffColumn abbr={awayAbbr} stats={awayTeam.staffStats} other={homeTeam.staffStats} />
                 <View style={styles.bullpenDivider} />
-                {/* Home */}
-                <View style={styles.bullpenCard}>
-                  <Text style={styles.bullpenTeam}>{homeAbbr}</Text>
-                  {homeTeam.staffStats ? (
-                    <>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>ERA</Text>
-                        <Text style={[
-                          styles.bullpenStatValue,
-                          parseFloat(homeTeam.staffStats.era) < parseFloat(awayTeam.staffStats?.era ?? '99')
-                            ? styles.bullpenEdge : undefined
-                        ]}>{homeTeam.staffStats.era}</Text>
-                      </View>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>WHIP</Text>
-                        <Text style={styles.bullpenStatValue}>{homeTeam.staffStats.whip}</Text>
-                      </View>
-                      <View style={styles.bullpenStat}>
-                        <Text style={styles.bullpenStatLabel}>K</Text>
-                        <Text style={styles.bullpenStatValue}>{homeTeam.staffStats.strikeouts}</Text>
-                      </View>
-                    </>
-                  ) : (
-                    <Text style={styles.bullpenNA}>N/A</Text>
-                  )}
-                </View>
+                <StaffColumn abbr={homeAbbr} stats={homeTeam.staffStats} other={awayTeam.staffStats} />
               </View>
               <Text style={styles.bullpenNote}>Team season pitching stats (starters + relievers)</Text>
             </View>
           </AnimatedCard>
         )}
 
-        {/* Pitching availability (reliefs) */}
         <AnimatedCard delay={175}>
           <BullpenFatigueCard
             homeTeam={homeBullpen}
@@ -779,7 +680,6 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
           />
         </AnimatedCard>
 
-        {/* Key Factors */}
         <AnimatedCard delay={200}>
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Key Factors</Text>
@@ -792,73 +692,42 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
           </View>
         </AnimatedCard>
 
-        {/* Lineup Analysis: Away */}
-        <AnimatedCard delay={300}>
-          <View style={styles.section}>
-            <View style={styles.lineupHeader}>
-              <TeamLogo teamId={awayTeamId} size={24} />
-              <Text style={styles.sectionTitle}>{awayAbbr} Lineup</Text>
-              <Text style={styles.lineupOPSHeader}>EFF. OPS</Text>
+        {sides.map(({ side, team, opponent, abbr }, i) => (
+          <AnimatedCard key={side} delay={300 + i * 100}>
+            <View style={styles.section}>
+              <View style={styles.lineupHeader}>
+                <TeamLogo teamId={team.teamId} size={24} />
+                <Text style={styles.sectionTitle}>{abbr} Lineup</Text>
+                <Text style={styles.lineupOPSHeader}>EFF. OPS</Text>
+              </View>
+              {team.batters.map((b, order) => (
+                <LineupRow
+                  key={b.id}
+                  item={b}
+                  rank={order + 1}
+                  onPress={
+                    opponent.pitcher
+                      ? () =>
+                          navigation.navigate('MatchupDetail', {
+                            batterId: b.id,
+                            pitcherId: opponent.pitcher!.id,
+                            mode: 'batter',
+                          })
+                      : undefined
+                  }
+                />
+              ))}
+              <View style={styles.lineupTotal}>
+                <Text style={styles.lineupTotalLabel}>Projected Lineup OPS</Text>
+                <Text style={styles.lineupTotalValue}>{team.offensiveScore.toFixed(3)}</Text>
+              </View>
             </View>
-            {awayTeam.batters.map((b, i) => (
-              <LineupRow
-                key={b.id}
-                item={b}
-                rank={i + 1}
-                onPress={
-                  homeTeam.pitcher
-                    ? () =>
-                        navigation.navigate('MatchupDetail', {
-                          batterId: b.id,
-                          pitcherId: homeTeam.pitcher!.id,
-                          mode: 'batter',
-                        })
-                    : undefined
-                }
-              />
-            ))}
-            <View style={styles.lineupTotal}>
-              <Text style={styles.lineupTotalLabel}>Projected Lineup OPS</Text>
-              <Text style={styles.lineupTotalValue}>{awayTeam.offensiveScore.toFixed(3)}</Text>
-            </View>
-          </View>
-        </AnimatedCard>
-
-        {/* Lineup Analysis: Home */}
-        <AnimatedCard delay={400}>
-          <View style={styles.section}>
-            <View style={styles.lineupHeader}>
-              <TeamLogo teamId={homeTeamId} size={24} />
-              <Text style={styles.sectionTitle}>{homeAbbr} Lineup</Text>
-              <Text style={styles.lineupOPSHeader}>EFF. OPS</Text>
-            </View>
-            {homeTeam.batters.map((b, i) => (
-              <LineupRow
-                key={b.id}
-                item={b}
-                rank={i + 1}
-                onPress={
-                  awayTeam.pitcher
-                    ? () =>
-                        navigation.navigate('MatchupDetail', {
-                          batterId: b.id,
-                          pitcherId: awayTeam.pitcher!.id,
-                          mode: 'batter',
-                        })
-                    : undefined
-                }
-              />
-            ))}
-            <View style={styles.lineupTotal}>
-              <Text style={styles.lineupTotalLabel}>Projected Lineup OPS</Text>
-              <Text style={styles.lineupTotalValue}>{homeTeam.offensiveScore.toFixed(3)}</Text>
-            </View>
-          </View>
-        </AnimatedCard>
+          </AnimatedCard>
+        ))}
 
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => navigation.goBack()}
+          onPress={goBack}
           activeOpacity={0.8}
         >
           <Text style={styles.backButtonText}>{'< Back to Home'}</Text>
@@ -873,19 +742,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  header: {
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.md,
-  },
-  backBtn: {
-    marginBottom: SPACING.md,
-  },
-  backBtnText: {
-    color: COLORS.white,
-    fontSize: FONT_SIZE.base,
-    fontWeight: '600',
-    opacity: 0.9,
-  },
   headerTitle: {
     color: COLORS.white,
     fontSize: FONT_SIZE.xxl,
@@ -899,8 +755,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: SPACING.sm,
   },
-
-  // Loading
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -919,8 +773,6 @@ const styles = StyleSheet.create({
     marginTop: SPACING.sm,
     textAlign: 'center',
   },
-
-  // Error
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -960,8 +812,6 @@ const styles = StyleSheet.create({
   retryBtnTextSecondary: {
     color: COLORS.textSecondary,
   },
-
-  // Live game card
   liveCard: {
     backgroundColor: '#0A0A0A',
     margin: SPACING.md,
@@ -1030,8 +880,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontStyle: 'italic',
   },
-
-  // Winner section
   winnerSection: {
     backgroundColor: COLORS.white,
     margin: SPACING.md,
@@ -1094,8 +942,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontStyle: 'italic',
   },
-
-  // Generic section
   section: {
     backgroundColor: COLORS.white,
     margin: SPACING.md,
@@ -1117,8 +963,6 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     marginTop: SPACING.sm,
   },
-
-  // Key factors
   factorRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1137,8 +981,6 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     lineHeight: 20,
   },
-
-  // Lineup
   lineupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1172,8 +1014,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.primary,
   },
-
-  // Bottom button
   backButton: {
     backgroundColor: COLORS.primary,
     margin: SPACING.md,
@@ -1187,8 +1027,6 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.base,
     fontWeight: '700',
   },
-
-  // Bullpen
   bullpenRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

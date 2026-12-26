@@ -1,14 +1,16 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { BullpenPitcherStatus, TeamBullpenStatus } from '../types';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { COLORS, SPACING, FONT_SIZE } from '../constants';
+import { DataCard, Legend } from './DataCard';
+import { surname } from '../utils/format';
 
 interface BullpenFatigueCardProps {
   homeTeam: TeamBullpenStatus | null;
   awayTeam: TeamBullpenStatus | null;
   homeAbbr: string;
   awayAbbr: string;
-  loading?: boolean;
+  loading: boolean;
 }
 
 const STATUS_COLOR = {
@@ -24,7 +26,6 @@ const STATUS_LABEL = {
 };
 
 const formatDaysRest = (daysRest: number): string => {
-  if (daysRest === 99) return 'Fresh';
   if (daysRest === 0) return 'Today';
   if (daysRest === 1) return 'Yesterday';
   return `${daysRest}d rest`;
@@ -32,23 +33,16 @@ const formatDaysRest = (daysRest: number): string => {
 
 const PitcherRow: React.FC<{ pitcher: BullpenPitcherStatus }> = ({ pitcher }) => {
   const color = STATUS_COLOR[pitcher.status];
-  const lastName = pitcher.fullName.split(' ').slice(1).join(' ') || pitcher.fullName;
 
   return (
     <View style={styles.pitcherRow}>
       <View style={[styles.statusDot, { backgroundColor: color }]} />
-      <Text style={styles.pitcherName} numberOfLines={1}>{lastName}</Text>
+      <Text style={styles.pitcherName} numberOfLines={1}>{surname(pitcher.fullName)}</Text>
       <View style={styles.pitcherRight}>
-        {pitcher.lastAppearance ? (
-          <>
-            <Text style={styles.restText}>{formatDaysRest(pitcher.daysRest)}</Text>
-            <Text style={styles.lastOuting}>
-              {pitcher.lastAppearance.inningsPitched} IP · {pitcher.lastAppearance.numberOfPitches}p
-            </Text>
-          </>
-        ) : (
-          <Text style={styles.freshText}>No recent outing</Text>
-        )}
+        <Text style={styles.restText}>{formatDaysRest(pitcher.daysRest)}</Text>
+        <Text style={styles.lastOuting}>
+          {pitcher.inningsPitched} IP · {pitcher.numberOfPitches}p
+        </Text>
       </View>
     </View>
   );
@@ -59,19 +53,21 @@ const TeamColumn: React.FC<{ team: TeamBullpenStatus | null; abbr: string; label
   abbr,
   label,
 }) => {
-  const usedPitchers = team?.pitchers.filter((p) => p.daysRest < 99) ?? [];
-  const freshCount = team?.pitchers.filter((p) => p.daysRest === 99).length ?? 0;
-
   return (
     <View style={styles.column}>
       <Text style={styles.teamLabel}>{abbr} ({label})</Text>
-      {usedPitchers.length === 0 ? (
+      {!team ? (
+        <Text style={styles.noDataText}>Couldn't load pitching logs</Text>
+      ) : team.pitchers.length === 0 ? (
         <Text style={styles.noDataText}>No recent outings</Text>
       ) : (
-        usedPitchers.map((p) => <PitcherRow key={p.playerId} pitcher={p} />)
+        team.pitchers.map((p) => <PitcherRow key={p.playerId} pitcher={p} />)
       )}
-      {freshCount > 0 && (
-        <Text style={styles.freshCount}>+ {freshCount} fully rested</Text>
+      {!!team?.restedCount && (
+        <Text style={styles.freshCount}>+ {team.restedCount} fully rested</Text>
+      )}
+      {!!team?.uncheckedCount && (
+        <Text style={styles.freshCount}>{team.uncheckedCount} couldn't be checked</Text>
       )}
     </View>
   );
@@ -82,83 +78,35 @@ export const BullpenFatigueCard: React.FC<BullpenFatigueCardProps> = ({
   awayTeam,
   homeAbbr,
   awayAbbr,
-  loading = false,
-}) => {
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Pitching availability</Text>
-      <Text style={styles.subtitle}>Relief pitcher fatigue — last 7 days</Text>
-
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Loading pitching data...</Text>
-        </View>
-      ) : (
-        <>
-          <View style={styles.legend}>
-            {(['available', 'limited', 'unavailable'] as const).map((s) => (
-              <View key={s} style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: STATUS_COLOR[s] }]} />
-                <Text style={styles.legendLabel}>{STATUS_LABEL[s]}</Text>
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.teamsRow}>
-            <TeamColumn team={awayTeam} abbr={awayAbbr} label="Away" />
-            <View style={styles.divider} />
-            <TeamColumn team={homeTeam} abbr={homeAbbr} label="Home" />
-          </View>
-
-          <Text style={styles.footnote}>
-            Out = pitched within 1 day · Limited = 2 days or heavy load
-          </Text>
-        </>
-      )}
+  loading,
+}) => (
+  <DataCard
+    title="Pitching availability"
+    subtitle="Relief pitcher fatigue — last 7 days"
+    loading={loading && 'Loading pitching data...'}
+  >
+    <Legend
+      items={(['available', 'limited', 'unavailable'] as const).map((s) => ({
+        color: STATUS_COLOR[s],
+        label: STATUS_LABEL[s],
+      }))}
+      style={styles.legend}
+    />
+    <View style={styles.teamsRow}>
+      <TeamColumn team={awayTeam} abbr={awayAbbr} label="Away" />
+      <View style={styles.divider} />
+      <TeamColumn team={homeTeam} abbr={homeAbbr} label="Home" />
     </View>
-  );
-};
+    <Text style={styles.footnote}>Out = pitched within 1 day · Limited = 2 days or heavy load</Text>
+  </DataCard>
+);
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: COLORS.white,
-    margin: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    ...SHADOW.md,
-  },
-  title: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: SPACING.xs,
-  },
-  subtitle: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginBottom: SPACING.sm,
-  },
   legend: {
-    flexDirection: 'row',
+    justifyContent: 'flex-start',
     gap: SPACING.md,
+    marginTop: 0,
     marginBottom: SPACING.md,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendLabel: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textSecondary,
   },
   teamsRow: {
     flexDirection: 'row',
@@ -212,11 +160,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: COLORS.textMuted,
   },
-  freshText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    fontStyle: 'italic',
-  },
   freshCount: {
     fontSize: 10,
     color: COLORS.textMuted,
@@ -227,16 +170,6 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.xs,
     color: COLORS.textMuted,
     fontStyle: 'italic',
-  },
-  centered: {
-    alignItems: 'center',
-    paddingVertical: SPACING.lg,
-    gap: SPACING.sm,
-  },
-  loadingText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    marginTop: SPACING.xs,
   },
   footnote: {
     fontSize: 9,

@@ -7,13 +7,16 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
+import { getHeadshotUrl } from '../utils/headshot';
 import {
   Player,
+  MatchupMode,
+  MatchupRouteParams,
   MatchupStats,
   PitcherSeasonStats,
   PlayerBackCardScreenNavigationProp,
@@ -27,11 +30,7 @@ type Props = {
   route: PlayerBackCardScreenRouteProp;
 };
 
-const getHeadshotUrl = (playerId: number): string =>
-  `https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png/w_320,q_auto:best/v1/people/${playerId}/headshot/67/current`;
-
-const isPitcherPlayer = (p: Player | null) =>
-  !!p && (p.position?.type === 'Pitcher' || p.position?.abbreviation === 'TWP');
+const MATCHUP_ROUTE = { batter: 'BatterMatchup', pitcher: 'PitcherMatchup' } as const;
 
 const StatCell: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
   <View style={tableStyles.cell}>
@@ -81,20 +80,9 @@ const PitchingTable: React.FC<{ stats: PitcherSeasonStats }> = ({ stats }) => (
 );
 
 export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => {
-  const {
-    playerId,
-    counterpartPlayerId,
-    counterpartPlayerName,
-    opponentTeamId,
-    opponentTeamName,
-    backToBatterMatchup,
-    backToPitcherMatchup,
-    backToLiveScores,
-    backToGamePrediction,
-    backToMatchupDetail,
-  } = route.params;
+  const { playerId, gameTeams, backToMatchup, backToLiveScores, backToGamePrediction } = route.params;
 
-  const { team: persistedTeam } = usePersistedTeam();
+  const { team: myTeam } = usePersistedTeam();
   const [player, setPlayer] = useState<Player | null>(null);
   const [hitting, setHitting] = useState<MatchupStats | null>(null);
   const [pitching, setPitching] = useState<PitcherSeasonStats | null>(null);
@@ -102,8 +90,7 @@ export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => 
   const [error, setError] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
 
-  const width = Dimensions.get('window').width;
-  const splitRow = width >= 640;
+  const splitRow = useWindowDimensions().width >= 640;
 
   useEffect(() => {
     let cancelled = false;
@@ -112,27 +99,28 @@ export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => 
       setLoading(true);
       setError(null);
       setImageError(false);
+      setHitting(null);
+      setPitching(null);
 
       const pitchRes = await getPitcherSeasonStats(playerId);
       if (cancelled) return;
+      const position = pitchRes.success ? pitchRes.data.player.position : undefined;
+      const isTwoWay = position?.abbreviation === 'TWP';
+      const isPitcher = isTwoWay || position?.type === 'Pitcher';
 
-      if (pitchRes.success && isPitcherPlayer(pitchRes.data.player)) {
+      if (pitchRes.success && isPitcher) {
         setPlayer(pitchRes.data.player);
         setPitching(pitchRes.data.stats);
-        setHitting(null);
-        setLoading(false);
-        return;
       }
-
-      const hitRes = await getBatterSeasonStats(playerId);
-      if (cancelled) return;
-
-      if (hitRes.success) {
-        setPlayer(hitRes.data.player);
-        setHitting(hitRes.data.stats);
-        setPitching(null);
-      } else {
-        setError(hitRes.error);
+      if (!isPitcher || isTwoWay) {
+        const hitRes = await getBatterSeasonStats(playerId);
+        if (cancelled) return;
+        if (hitRes.success) {
+          setPlayer(hitRes.data.player);
+          setHitting(hitRes.data.stats);
+        } else {
+          setError(hitRes.error);
+        }
       }
       setLoading(false);
     };
@@ -143,24 +131,42 @@ export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => 
     };
   }, [playerId]);
 
-  const currentIsPitcher = isPitcherPlayer(player);
-  const batterIdForMatchup = currentIsPitcher ? counterpartPlayerId ?? playerId : playerId;
-  const pitcherIdForMatchup = currentIsPitcher ? playerId : counterpartPlayerId ?? playerId;
-  const h2hValid =
-    !!counterpartPlayerId &&
-    !!player &&
-    batterIdForMatchup !== pitcherIdForMatchup;
+  const mode: MatchupMode = backToMatchup?.mode ?? (pitching ? 'pitcher' : 'batter');
+  const opponent = gameTeams?.some((t) => t.id === myTeam.id)
+    ? gameTeams.find((t) => t.id !== myTeam.id)
+    : undefined;
 
-  const goMatchupDetail = () => {
-    if (!h2hValid) return;
-    navigation.navigate('MatchupDetail', {
-      batterId: batterIdForMatchup,
-      pitcherId: pitcherIdForMatchup,
-      mode: currentIsPitcher ? 'pitcher' : 'batter',
+  const actions: Array<{ label: string; onPress: () => void }> = [];
+  if (opponent) {
+    actions.push({
+      label: `${myTeam.abbreviation} ${mode}s vs. ${MLB_TEAMS[opponent.id]?.abbreviation ?? opponent.name}`,
+      onPress: () =>
+        navigation.navigate(MATCHUP_ROUTE[mode], {
+          teamId: myTeam.id,
+          teamName: myTeam.name,
+          opponentTeamId: opponent.id,
+          opponentTeamName: opponent.name,
+        }),
     });
+  }
+  // popTo returns to the screen underneath; navigate would stack a second copy of it.
+  const returnToMatchup = (change: Pick<MatchupRouteParams, 'pendingPlayerId' | 'clearSelection'>) => {
+    if (!backToMatchup) return;
+    const { mode: _, ...params } = backToMatchup;
+    navigation.popTo(MATCHUP_ROUTE[mode], { ...params, ...change });
   };
-
-  const oppAbbr = opponentTeamId ? MLB_TEAMS[opponentTeamId]?.abbreviation : null;
+  if (backToMatchup) {
+    actions.push({ label: `Use this ${mode} in flow`, onPress: () => returnToMatchup({ pendingPlayerId: playerId }) });
+  }
+  if (backToLiveScores) {
+    actions.push({ label: 'Back to live scores', onPress: () => navigation.popTo('LiveScores', backToLiveScores) });
+  }
+  if (backToGamePrediction) {
+    actions.push({
+      label: 'Back to game prediction',
+      onPress: () => navigation.popTo('GamePrediction', backToGamePrediction),
+    });
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -208,7 +214,7 @@ export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => 
             <View style={[styles.photoPanel, splitRow && styles.photoPanelSplit]}>
               {!imageError ? (
                 <Image
-                  source={{ uri: getHeadshotUrl(player.id) }}
+                  source={{ uri: getHeadshotUrl(player.id, 320) }}
                   style={styles.photo}
                   resizeMode="cover"
                   onError={() => setImageError(true)}
@@ -222,128 +228,18 @@ export const PlayerBackCardScreen: React.FC<Props> = ({ navigation, route }) => 
           </View>
 
           <View style={styles.actions}>
-            {h2hValid && (
-              <TouchableOpacity style={styles.primaryBtn} onPress={goMatchupDetail} activeOpacity={0.85}>
-                <LinearGradient
-                  colors={[COLORS.primaryDark, COLORS.primary]}
-                  style={styles.primaryBtnGrad}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    vs. {counterpartPlayerName ?? 'selected opponent'}
-                  </Text>
-                  <Text style={styles.primaryBtnSub}>Head-to-head matchup</Text>
-                </LinearGradient>
+            {actions.map(({ label, onPress }) => (
+              <TouchableOpacity key={label} style={styles.secondaryBtn} onPress={onPress} accessibilityRole="button">
+                <Text style={styles.secondaryBtnText}>{label}</Text>
               </TouchableOpacity>
-            )}
-
-            {opponentTeamId && opponentTeamName && persistedTeam?.id && (
-              <>
-                {!currentIsPitcher && (
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() =>
-                      navigation.navigate('BatterMatchup', {
-                        teamId: persistedTeam.id,
-                        teamName: persistedTeam.name,
-                        opponentTeamId,
-                        opponentTeamName,
-                      })
-                    }
-                  >
-                    <Text style={styles.secondaryBtnText}>
-                      {persistedTeam.abbreviation} batters vs. {oppAbbr ?? 'opponent'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-                {currentIsPitcher && (
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() =>
-                      navigation.navigate('PitcherMatchup', {
-                        teamId: persistedTeam.id,
-                        teamName: persistedTeam.name,
-                        opponentTeamId,
-                        opponentTeamName,
-                      })
-                    }
-                  >
-                    <Text style={styles.secondaryBtnText}>
-                      {persistedTeam.abbreviation} pitchers vs. {oppAbbr ?? 'opponent'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </>
-            )}
-
-            {backToBatterMatchup && !currentIsPitcher && (
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() =>
-                  navigation.navigate('BatterMatchup', {
-                    ...backToBatterMatchup,
-                    pendingBatterId: playerId,
-                  })
-                }
-              >
-                <Text style={styles.secondaryBtnText}>Use this batter in flow</Text>
-              </TouchableOpacity>
-            )}
-
-            {backToPitcherMatchup && currentIsPitcher && (
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() =>
-                  navigation.navigate('PitcherMatchup', {
-                    ...backToPitcherMatchup,
-                    pendingPitcherId: playerId,
-                  })
-                }
-              >
-                <Text style={styles.secondaryBtnText}>Use this pitcher in flow</Text>
-              </TouchableOpacity>
-            )}
-
-            {(backToBatterMatchup || backToPitcherMatchup) && (
+            ))}
+            {backToMatchup && (
               <TouchableOpacity
                 style={styles.ghostBtn}
-                onPress={() => {
-                  if (backToBatterMatchup) {
-                    navigation.navigate('BatterMatchup', { ...backToBatterMatchup, clearBatter: true });
-                  } else if (backToPitcherMatchup) {
-                    navigation.navigate('PitcherMatchup', { ...backToPitcherMatchup, clearPitcher: true });
-                  }
-                }}
+                onPress={() => returnToMatchup({ clearSelection: true })}
+                accessibilityRole="button"
               >
                 <Text style={styles.ghostBtnText}>Clear selection & return</Text>
-              </TouchableOpacity>
-            )}
-
-            {backToMatchupDetail && (
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() => navigation.navigate('MatchupDetail', backToMatchupDetail)}
-              >
-                <Text style={styles.secondaryBtnText}>Back to matchup breakdown</Text>
-              </TouchableOpacity>
-            )}
-
-            {backToLiveScores && (
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() => navigation.navigate('LiveScores', backToLiveScores)}
-              >
-                <Text style={styles.secondaryBtnText}>Back to live scores</Text>
-              </TouchableOpacity>
-            )}
-
-            {backToGamePrediction && (
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() => navigation.navigate('GamePrediction', backToGamePrediction)}
-              >
-                <Text style={styles.secondaryBtnText}>Back to game prediction</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -498,27 +394,6 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: SPACING.md,
     gap: SPACING.md,
-  },
-  primaryBtn: {
-    borderRadius: RADIUS.md,
-    overflow: 'hidden',
-    ...SHADOW.sm,
-  },
-  primaryBtnGrad: {
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.md,
-    alignItems: 'center',
-  },
-  primaryBtnText: {
-    color: COLORS.white,
-    fontSize: FONT_SIZE.lg,
-    fontWeight: '800',
-  },
-  primaryBtnSub: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: FONT_SIZE.xs,
-    marginTop: 4,
-    fontWeight: '600',
   },
   secondaryBtn: {
     backgroundColor: COLORS.white,

@@ -54,8 +54,6 @@ export interface PitcherArsenalPitch {
   pitchName: string;
   usagePct: number;   // 0–1
   avgVelocity: number;
-  avgSpin?: number;
-  strikeoutPct?: number;
 }
 
 export interface PitchArsenalMatchup {
@@ -67,15 +65,7 @@ export interface MatchupResult {
   batter: Player;
   pitcher: Player;
   stats: MatchupStats;
-  pitchTypes?: PitchTypeStats[];
   seasonStats?: MatchupStats;
-  last10Games?: MatchupStats;
-}
-
-export interface Team {
-  id: number;
-  name: string;
-  abbreviation: string;
 }
 
 export interface TodaysGame {
@@ -116,7 +106,6 @@ export interface RosterPlayer extends Player {
   };
 }
 
-// API Response types for type safety
 export interface MLBRosterResponse {
   roster: Array<{
     person: {
@@ -163,24 +152,27 @@ export interface MLBPlayerResponse {
   }>;
 }
 
+export interface MLBHittingStat {
+  gamesPlayed?: number;
+  plateAppearances?: number;
+  atBats?: number;
+  hits?: number;
+  doubles?: number;
+  triples?: number;
+  homeRuns?: number;
+  rbi?: number;
+  baseOnBalls?: number;
+  strikeOuts?: number;
+  hitByPitch?: number;
+  sacFlies?: number;
+  avg?: string;
+  obp?: string;
+  slg?: string;
+  ops?: string;
+}
+
 export interface MLBStatsResponse {
-  stats: Array<{
-    splits: Array<{
-      stat: {
-        gamesPlayed?: number;
-        atBats?: number;
-        hits?: number;
-        doubles?: number;
-        triples?: number;
-        homeRuns?: number;
-        rbi?: number;
-        baseOnBalls?: number;
-        strikeOuts?: number;
-        hitByPitch?: number;
-        sacFlies?: number;
-      };
-    }>;
-  }>;
+  stats: Array<{ splits: Array<{ stat: MLBHittingStat }> }>;
 }
 
 export interface PitcherSeasonStats {
@@ -194,8 +186,6 @@ export interface PitcherSeasonStats {
   wins?: number;
   losses?: number;
   saves?: number;
-  homeRuns?: number;
-  hitByPitch?: number;
   fip?: string;
 }
 
@@ -210,9 +200,10 @@ export interface BatterPredictionItem {
   h2hAtBats: number;
   /** Career PA vs this pitcher (same source as MatchupDetail career H2H). */
   h2hPlateAppearances: number;
-  h2hSeason?: number;
   effectiveOPS: number;
   platoonAdvantage: 'advantage' | 'disadvantage' | 'neutral' | 'switch';
+  /** The stats request failed and league averages were used. */
+  failed?: boolean;
 }
 
 export interface LineupPlayer {
@@ -239,7 +230,9 @@ export interface TeamPredictionData {
   pitcherRecentEra?: string; // last-21-day ERA
   batters: BatterPredictionItem[];
   offensiveScore: number;
-  staffStats?: TeamStaffStats | null;
+  staffStats: TeamStaffStats | null;
+  /** Some stats failed to load, so league averages stand in for them. */
+  missingData: boolean;
 }
 
 export interface LiveGameState {
@@ -260,6 +253,11 @@ export interface GamePredictionResult {
   isLive: boolean;
   liveGameState?: LiveGameState;
   parkFactor: number;
+  /** Which side has the better starter, regardless of who is predicted to win. */
+  starterEdge: 'home' | 'away' | null;
+  /** False once the game is over or called off, or if some stats failed to load. */
+  canRecord: boolean;
+  missingData: boolean;
 }
 
 export interface PredictionRecord {
@@ -294,18 +292,8 @@ export interface BatterSplitEntry {
   ops: string;
 }
 
-export interface RecentBatterStats {
+export interface RecentBatterStats extends MatchupStats {
   games: number;
-  atBats: number;
-  hits: number;
-  homeRuns: number;
-  rbi: number;
-  strikeouts: number;
-  walks: number;
-  avg: string;
-  obp: string;
-  slg: string;
-  ops: string;
 }
 
 export interface RecentPitcherStats {
@@ -322,30 +310,26 @@ export interface RecentPitcherStats {
 export interface HotZone {
   zone: string;
   value: string; // batting average e.g. ".350"
-  color?: string;
-  temp?: string;
 }
-
-export type GameStatus = 'Preview' | 'Pre-Game' | 'Warmup' | 'In Progress' | 'Final' | 'Game Over' | 'Postponed' | 'Delayed' | 'Suspended';
 
 export interface LiveGame {
   gamePk: number;
   gameDate: string;
-  /** MLB `codedGameState` (e.g. I = in progress, F = final, P = preview). */
-  codedGameState?: string;
   status: {
     abstractGameState: string;
-    detailedState: GameStatus | string;
+    detailedState: string;
     statusCode: string;
+    /** One letter: P preview, I in progress, F final, D postponed, C cancelled. */
+    codedGameState?: string;
   };
   homeTeam: { id: number; name: string };
   awayTeam: { id: number; name: string };
   homeScore: number;
   awayScore: number;
-  homeHits: number;
-  awayHits: number;
-  homeErrors: number;
-  awayErrors: number;
+  homeHits: number | null;
+  awayHits: number | null;
+  homeErrors: number | null;
+  awayErrors: number | null;
   currentInning: number | null;
   currentInningOrdinal: string | null;
   inningHalf: 'top' | 'bottom' | null;
@@ -354,32 +338,17 @@ export interface LiveGame {
   awayProbablePitcher?: { id: number; fullName: string };
 }
 
-// Custom error class for API errors
-export class ApiError extends Error {
-  constructor(message: string, public readonly originalError?: unknown) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-// Result type for better error handling
 export type ApiResult<T> =
   | { success: true; data: T }
   | { success: false; error: string };
 
-export interface BullpenAppearance {
-  date: string;
-  inningsPitched: string;
-  numberOfPitches: number;
-  earnedRuns: number;
-}
-
+/** A reliever who pitched in the last week. */
 export interface BullpenPitcherStatus {
   playerId: number;
   fullName: string;
-  daysRest: number;             // days since last appearance; 99 = no recent outing
-  lastAppearance?: BullpenAppearance;
-  consecutiveDays: number;      // consecutive days appeared
+  daysRest: number;
+  inningsPitched: string;
+  numberOfPitches: number;
   status: 'available' | 'limited' | 'unavailable';
 }
 
@@ -387,6 +356,10 @@ export interface TeamBullpenStatus {
   teamId: number;
   teamName: string;
   pitchers: BullpenPitcherStatus[];
+  /** Relievers who did not pitch in the last week. */
+  restedCount: number;
+  /** Pitchers whose recent games could not be loaded. */
+  uncheckedCount: number;
 }
 
 export * from './navigation';

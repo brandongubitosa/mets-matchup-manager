@@ -1,19 +1,14 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import Svg, { Path, Text as SvgText, Circle, Line } from 'react-native-svg';
+import { View, Text, StyleSheet } from 'react-native';
+import Svg, { Path, Text as SvgText, Circle } from 'react-native-svg';
 import { SprayChartData } from '../services/mlbApi';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
+import { DataCard } from './DataCard';
 
 interface SprayChartCardProps {
   data: SprayChartData | null;
   batterName: string;
-  /** Defaults to current calendar year (regular season spray chart). */
-  seasonYear?: number;
-  loading?: boolean;
-  noData?: boolean;
 }
 
-// Colour based on hit share in each zone
 const getZoneColor = (pct: number): string => {
   if (pct >= 0.35) return '#1E3A8A';
   if (pct >= 0.28) return '#1D4ED8';
@@ -30,7 +25,6 @@ const polar = (angleDeg: number, r: number, cx: number, cy: number) => ({
   y: cy - r * Math.cos((angleDeg * Math.PI) / 180),
 });
 
-// Build an annular wedge path (arc between two radii)
 const wedgePath = (
   startAngle: number,
   endAngle: number,
@@ -52,7 +46,6 @@ const wedgePath = (
   ].join(' ');
 };
 
-// Draw a foul line
 const foulLinePath = (angleDeg: number, r: number, cx: number, cy: number): string => {
   const start = polar(angleDeg, 20, cx, cy);
   const end = polar(angleDeg, r, cx, cy);
@@ -70,9 +63,6 @@ const SECTIONS: Array<{ key: keyof Omit<SprayChartData, 'total'>; label: string;
 export const SprayChartCard: React.FC<SprayChartCardProps> = ({
   data,
   batterName,
-  seasonYear = new Date().getFullYear(),
-  loading = false,
-  noData = false,
 }) => {
   const W = 280;
   const H = 200;
@@ -83,25 +73,14 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
   const LABEL_R = (INNER_R + OUTER_R) / 2;
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Spray Chart</Text>
-      <Text style={styles.subtitle}>
-        {batterName} — share of balls in play by field ({seasonYear} season; MLB index, zones sum to 100)
-      </Text>
-
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color={COLORS.primary} />
-          <Text style={styles.statusText}>Loading spray chart...</Text>
-        </View>
-      ) : noData || !data ? (
-        <View style={styles.centered}>
-          <Text style={styles.noDataText}>Spray chart data unavailable</Text>
-        </View>
-      ) : (
+    <DataCard
+      title="Spray Chart"
+      subtitle={`${batterName} — share of balls in play by field (${new Date().getFullYear()} season; MLB index, zones sum to 100)`}
+      empty={!data && 'Spray chart data unavailable'}
+    >
+      {data && (
         <View style={styles.chartWrapper}>
           <Svg width={W} height={H}>
-            {/* Foul lines */}
             <Path
               d={foulLinePath(-45, OUTER_R + 10, cx, cy)}
               stroke="#9CA3AF"
@@ -117,13 +96,11 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
               fill="none"
             />
 
-            {/* Field sections */}
             {SECTIONS.map((section) => {
               const count = data[section.key];
               const pct = count / data.total;
               const midAngle = (section.startAngle + section.endAngle) / 2;
               const labelPt = polar(midAngle, LABEL_R, cx, cy);
-              const pctPt = polar(midAngle, LABEL_R + 16, cx, cy);
 
               return (
                 <React.Fragment key={section.key}>
@@ -144,7 +121,7 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
                     {section.label}
                   </SvgText>
                   <SvgText
-                    x={pctPt.x}
+                    x={labelPt.x}
                     y={labelPt.y + 8}
                     textAnchor="middle"
                     fontSize={11}
@@ -157,7 +134,6 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
               );
             })}
 
-            {/* Outer arc border */}
             <Path
               d={`M ${polar(-45, OUTER_R, cx, cy).x.toFixed(2)} ${polar(-45, OUTER_R, cx, cy).y.toFixed(2)} A ${OUTER_R} ${OUTER_R} 0 0 1 ${polar(45, OUTER_R, cx, cy).x.toFixed(2)} ${polar(45, OUTER_R, cx, cy).y.toFixed(2)}`}
               fill="none"
@@ -165,100 +141,20 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
               strokeWidth={2}
             />
 
-            {/* Home plate */}
             <Circle cx={cx} cy={cy} r={10} fill="#D1D5DB" stroke="#6B7280" strokeWidth={1.5} />
             <SvgText x={cx} y={cy + 4} textAnchor="middle" fontSize={7} fontWeight="700" fill="#4B5563">
               HOME
             </SvgText>
           </Svg>
 
-          {/* Legend */}
-          <View style={styles.statsRow}>
-            {SECTIONS.map((section) => {
-              const count = data[section.key];
-              const pct = Math.round((count / data.total) * 100);
-              return (
-                <View key={section.key} style={styles.statCell}>
-                  <Text style={styles.statLabel}>{section.label}</Text>
-                  <Text style={styles.statValue}>{count}</Text>
-                  <Text style={styles.statPct}>{pct}%</Text>
-                </View>
-              );
-            })}
-          </View>
         </View>
       )}
-    </View>
+    </DataCard>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: COLORS.white,
-    margin: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    ...SHADOW.md,
-  },
-  title: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: SPACING.xs,
-  },
-  subtitle: {
-    fontSize: FONT_SIZE.xs,
-    color: COLORS.textMuted,
-    marginBottom: SPACING.md,
-  },
   chartWrapper: {
     alignItems: 'center',
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.lightGray,
-  },
-  statCell: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  statLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: COLORS.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  statValue: {
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginTop: 2,
-  },
-  statPct: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-  },
-  centered: {
-    alignItems: 'center',
-    paddingVertical: SPACING.lg,
-    gap: SPACING.sm,
-  },
-  statusText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    marginTop: SPACING.xs,
-  },
-  noDataText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textMuted,
-    textAlign: 'center',
   },
 });

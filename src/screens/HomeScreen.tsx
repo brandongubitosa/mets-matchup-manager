@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, SPACING, RADIUS, FONT_SIZE, MLB_TEAMS } from '../constants';
+import { COLORS, SPACING, RADIUS, FONT_SIZE, TEAM_LIST } from '../constants';
 import { HomeScreenNavigationProp, TodaysGame, Player } from '../types';
 import { usePersistedTeam, useResponsiveLayout, usePredictionHistory } from '../hooks';
 import { getLiveScores } from '../services/mlbApi';
@@ -28,15 +28,65 @@ type HomeScreenProps = {
   navigation: HomeScreenNavigationProp;
 };
 
-const teamList = Object.entries(MLB_TEAMS)
-  .map(([id, team]) => ({ id: parseInt(id), ...team }))
-  .sort((a, b) => a.name.localeCompare(b.name));
+const Strip: React.FC<{ icon: string; label: string; onPress: () => void; children: React.ReactNode }> = ({
+  icon,
+  label,
+  onPress,
+  children,
+}) => (
+  <TouchableOpacity
+    style={styles.recordStrip}
+    onPress={onPress}
+    activeOpacity={0.8}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+  >
+    <Text style={styles.recordStripIcon}>{icon}</Text>
+    {children}
+    <Text style={styles.recordStripArrow}>›</Text>
+  </TouchableOpacity>
+);
+
+const QuickBox: React.FC<{
+  delay: number;
+  colors: readonly [string, string];
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  label: string;
+  hint: string;
+  onPress: () => void;
+  live?: boolean;
+}> = ({ delay, colors, eyebrow, title, subtitle, label, hint, onPress, live }) => (
+  <AnimatedCard
+    delay={delay}
+    style={styles.quickBoxWrapper}
+    accessibilityLabel={label}
+    accessibilityHint={hint}
+    onPress={onPress}
+  >
+    <LinearGradient colors={colors} style={styles.quickBox} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+      {live && (
+        <View style={styles.liveBadge}>
+          <View style={styles.liveDot} />
+          <Text style={styles.liveBadgeText}>LIVE</Text>
+        </View>
+      )}
+      <Text style={styles.quickBoxEyebrow}>{eyebrow}</Text>
+      <Text style={styles.quickBoxTitle}>{title}</Text>
+      <Text style={styles.quickBoxSubtitle}>{subtitle}</Text>
+      <View style={styles.quickBoxArrowWrap}>
+        <Text style={styles.quickBoxArrow}>›</Text>
+      </View>
+    </LinearGradient>
+  </AnimatedCard>
+);
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const isFocused = useIsFocused();
   const { team: selectedTeam, setTeam: setSelectedTeam, isLoading } = usePersistedTeam();
   const { isTablet } = useResponsiveLayout();
-  const { stats: predStats } = usePredictionHistory();
+  const { stats: predStats, reload: reloadPredictions } = usePredictionHistory();
   const [hasLiveGames, setHasLiveGames] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [teamSearch, setTeamSearch] = useState('');
@@ -52,6 +102,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 
   useEffect(() => {
     if (!isFocused) return;
+    reloadPredictions();
     let cancelled = false;
 
     const tick = async () => {
@@ -66,15 +117,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [isFocused]);
+  }, [isFocused, reloadPredictions]);
+
+  const closePicker = () => {
+    setShowPicker(false);
+    setTeamSearch('');
+  };
 
   const filteredTeams = teamSearch
-    ? teamList.filter(
+    ? TEAM_LIST.filter(
         (t) =>
           t.name.toLowerCase().includes(teamSearch.toLowerCase()) ||
           t.abbreviation.toLowerCase().includes(teamSearch.toLowerCase())
       )
-    : teamList;
+    : TEAM_LIST;
 
   if (isLoading) {
     return (
@@ -88,7 +144,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* ── Compact Horizontal Header ── */}
       <LinearGradient
         colors={[COLORS.primaryDark, COLORS.primary, COLORS.primaryLight]}
         style={styles.header}
@@ -117,17 +172,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
         </TouchableOpacity>
       </LinearGradient>
 
-      {/* ── No-Scroll Content Grid ── */}
       <View
         style={[
           styles.content,
           isTablet && styles.contentWide,
         ]}
       >
-        {/* Today's Game — fills available vertical space */}
         <AnimatedCard delay={0} style={styles.gameCardWrapper}>
           <TodaysGameCard
-            compact
             teamId={selectedTeam.id}
             teamName={selectedTeam.name}
             onViewMatchups={(opponentId: number, opponentName: string) =>
@@ -150,32 +202,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                 opponentPitcherId: opposingPitcher?.id,
               })
             }
-            onProbablePitcherPress={(pitcher, opponentTeamId, opponentTeamName) =>
-              navigation.navigate('PlayerBackCard', {
-                playerId: pitcher.id,
-                opponentTeamId,
-                opponentTeamName,
-              })
-            }
             onPlayerPress={(playerId, opponentTeamId, opponentTeamName) =>
               navigation.navigate('PlayerBackCard', {
                 playerId,
-                opponentTeamId,
-                opponentTeamName,
+                gameTeams: [selectedTeam, { id: opponentTeamId, name: opponentTeamName }],
               })
             }
           />
         </AnimatedCard>
 
-        {/* My Prediction Record strip */}
-        <TouchableOpacity
-          style={styles.recordStrip}
+        <Strip
+          icon="🏆"
+          label="View prediction record"
           onPress={() => navigation.navigate('PredictionHistory', { teamId: selectedTeam.id })}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityLabel="View prediction record"
         >
-          <Text style={styles.recordStripIcon}>🏆</Text>
           {predStats.total === 0 ? (
             <Text style={styles.recordStripText}>My Prediction Record</Text>
           ) : (
@@ -190,104 +230,62 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
               </Text>
             </>
           )}
-          <Text style={styles.recordStripArrow}>›</Text>
-        </TouchableOpacity>
+        </Strip>
 
-        {/* Quick-action row: Live Scores · Batters · Pitchers */}
+        <Strip
+          icon="📈"
+          label="Open season builder"
+          onPress={() => navigation.navigate('SeasonBuilder', { teamId: selectedTeam.id })}
+        >
+          <Text style={styles.recordStripText}>Season Builder · project next year's record</Text>
+        </Strip>
+
         <View style={styles.quickRow}>
-          {/* Live Scores */}
-          <AnimatedCard
+          <QuickBox
             delay={60}
-            style={styles.quickBoxWrapper}
-            accessibilityLabel={
-              hasLiveGames ? 'Open live scoreboard, games in progress' : 'Open live scoreboard'
-            }
-            accessibilityHint="Shows today games and scores"
+            colors={['#0A0A0A', '#1A1A2E']}
+            live={hasLiveGames}
+            eyebrow={hasLiveGames ? 'In progress now' : 'Today'}
+            title="Live Scores"
+            subtitle="Tap any game for details"
+            label={hasLiveGames ? 'Open live scoreboard, games in progress' : 'Open live scoreboard'}
+            hint="Shows today games and scores"
             onPress={() => navigation.navigate('LiveScores', { highlightTeamId: selectedTeam.id })}
-          >
-            <LinearGradient
-              colors={['#0A0A0A', '#1A1A2E']}
-              style={styles.quickBox}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              {hasLiveGames ? (
-                <View style={styles.liveBadge}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.liveBadgeText}>LIVE</Text>
-                </View>
-              ) : null}
-              <Text style={styles.quickBoxEyebrow}>
-                {hasLiveGames ? 'In progress now' : 'Today'}
-              </Text>
-              <Text style={styles.quickBoxTitle}>Live Scores</Text>
-              <Text style={styles.quickBoxSubtitle}>Tap any game for details</Text>
-              <View style={styles.quickBoxArrowWrap}>
-                <Text style={styles.quickBoxArrow}>›</Text>
-              </View>
-            </LinearGradient>
-          </AnimatedCard>
-
-          {/* Batters */}
-          <AnimatedCard
+          />
+          <QuickBox
             delay={110}
-            style={styles.quickBoxWrapper}
-            accessibilityLabel="Open batter matchups"
-            accessibilityHint="Pick a batter and opposing pitcher to view stats"
+            colors={[COLORS.primaryDark, COLORS.primary]}
+            eyebrow="Hitters"
+            title="Batters"
+            subtitle="Splits, matchups, trends"
+            label="Open batter matchups"
+            hint="Pick a batter and opposing pitcher to view stats"
             onPress={() =>
-              navigation.navigate('BatterMatchup', {
-                teamId: selectedTeam.id,
-                teamName: selectedTeam.name,
-              })
+              navigation.navigate('BatterMatchup', { teamId: selectedTeam.id, teamName: selectedTeam.name })
             }
-          >
-            <LinearGradient
-              colors={[COLORS.primaryDark, COLORS.primary]}
-              style={styles.quickBox}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              <Text style={styles.quickBoxEyebrow}>Hitters</Text>
-              <Text style={styles.quickBoxTitle}>Batters</Text>
-              <Text style={styles.quickBoxSubtitle}>Splits, matchups, trends</Text>
-              <View style={styles.quickBoxArrowWrap}>
-                <Text style={styles.quickBoxArrow}>›</Text>
-              </View>
-            </LinearGradient>
-          </AnimatedCard>
-
-          {/* Pitchers */}
-          <AnimatedCard
+          />
+          <QuickBox
             delay={160}
-            style={styles.quickBoxWrapper}
-            accessibilityLabel="Open pitcher matchups"
-            accessibilityHint="Pick a pitcher and opposing batter to view stats"
+            colors={[COLORS.secondary, '#A0001F']}
+            eyebrow="Arsenal"
+            title="Pitchers"
+            subtitle="Fatigue, form, edges"
+            label="Open pitcher matchups"
+            hint="Pick a pitcher and opposing batter to view stats"
             onPress={() =>
-              navigation.navigate('PitcherMatchup', {
-                teamId: selectedTeam.id,
-                teamName: selectedTeam.name,
-              })
+              navigation.navigate('PitcherMatchup', { teamId: selectedTeam.id, teamName: selectedTeam.name })
             }
-          >
-            <LinearGradient
-              colors={[COLORS.secondary, '#A0001F']}
-              style={styles.quickBox}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              <Text style={styles.quickBoxEyebrow}>Arsenal</Text>
-              <Text style={styles.quickBoxTitle}>Pitchers</Text>
-              <Text style={styles.quickBoxSubtitle}>Fatigue, form, edges</Text>
-              <View style={styles.quickBoxArrowWrap}>
-                <Text style={styles.quickBoxArrow}>›</Text>
-              </View>
-            </LinearGradient>
-          </AnimatedCard>
+          />
         </View>
       </View>
 
-      {/* ── Team Picker Modal ── */}
-      <Modal visible={showPicker} animationType="slide" transparent accessibilityViewIsModal>
+      <Modal
+        visible={showPicker}
+        animationType="slide"
+        transparent
+        accessibilityViewIsModal
+        onRequestClose={closePicker}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalKeyboardRoot}
@@ -298,7 +296,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Your Team</Text>
               <TouchableOpacity
-                onPress={() => { setShowPicker(false); setTeamSearch(''); }}
+                onPress={closePicker}
                 style={styles.modalCloseIcon}
                 accessibilityRole="button"
                 accessibilityLabel="Close team picker"
@@ -339,7 +337,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                 return (
                   <TouchableOpacity
                     style={[styles.teamOption, isSelected && styles.teamOptionSelected]}
-                    onPress={() => { setSelectedTeam(item); setShowPicker(false); setTeamSearch(''); }}
+                    onPress={() => { setSelectedTeam(item); closePicker(); }}
                     activeOpacity={0.6}
                   >
                     <TeamLogo teamId={item.id} size={36} />
@@ -373,8 +371,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-
-  // ── Compact Horizontal Header ─────────────────────────────────────────
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -412,8 +408,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 0.3,
   },
-
-  // ── No-Scroll Content Grid ────────────────────────────────────────────
   content: {
     flex: 1,
     padding: SPACING.sm,
@@ -426,8 +420,6 @@ const styles = StyleSheet.create({
   gameCardWrapper: {
     flex: 1,
   },
-
-  // ── Prediction Record Strip ───────────────────────────────────────────
   recordStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -463,8 +455,6 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontWeight: '700',
   },
-
-  // ── Quick-Action Row (3 boxes) ────────────────────────────────────────
   quickRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
@@ -534,8 +524,6 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     letterSpacing: 0.8,
   },
-
-  // ── Team Picker Modal ────────────────────────────────────────────────────
   modalKeyboardRoot: {
     flex: 1,
   },

@@ -1,4 +1,4 @@
-import { Platform, ViewStyle } from 'react-native';
+import type { ViewStyle } from 'react-native';
 
 export const METS_TEAM_ID = 121;
 
@@ -12,7 +12,6 @@ export const COLORS = {
 
   // Surfaces
   background: '#F0F2F5',
-  surfaceElevated: '#FFFFFF',
   white: '#FFFFFF',
   black: '#1A1A2E',
 
@@ -36,7 +35,6 @@ export const COLORS = {
 
   // Overlay
   overlay: 'rgba(0,0,0,0.5)',
-  glassBg: 'rgba(255,255,255,0.15)',
 };
 
 export const SPACING = {
@@ -68,18 +66,6 @@ export const FONT_SIZE = {
   hero: 40,
 } as const;
 
-export const LINE_HEIGHT = {
-  xs: 14,
-  sm: 16,
-  md: 20,
-  base: 22,
-  lg: 24,
-  xl: 28,
-  xxl: 32,
-  xxxl: 40,
-  hero: 48,
-} as const;
-
 type ShadowStyle = Pick<ViewStyle, 'shadowColor' | 'shadowOffset' | 'shadowOpacity' | 'shadowRadius' | 'elevation'>;
 
 export const SHADOW: Record<'sm' | 'md' | 'lg', ShadowStyle> = {
@@ -105,11 +91,6 @@ export const SHADOW: Record<'sm' | 'md' | 'lg', ShadowStyle> = {
     elevation: 8,
   },
 };
-
-/** @deprecated Use getWebMaxContentWidth(windowWidth) for responsive web layout */
-export const WEB_MAX_WIDTH = 480;
-
-export const isWeb = Platform.OS === 'web';
 
 /** Responsive layout width thresholds (px), shared by web max width and hooks. */
 export const BREAKPOINTS = {
@@ -149,7 +130,7 @@ export const MLB_TEAMS: { [key: number]: { name: string; abbreviation: string } 
   119: { name: 'Los Angeles Dodgers', abbreviation: 'LAD' },
   120: { name: 'Washington Nationals', abbreviation: 'WSH' },
   121: { name: 'New York Mets', abbreviation: 'NYM' },
-  133: { name: 'Oakland Athletics', abbreviation: 'OAK' },
+  133: { name: 'Athletics', abbreviation: 'ATH' },
   134: { name: 'Pittsburgh Pirates', abbreviation: 'PIT' },
   135: { name: 'San Diego Padres', abbreviation: 'SD' },
   136: { name: 'Seattle Mariners', abbreviation: 'SEA' },
@@ -167,18 +148,6 @@ export const MLB_TEAMS: { [key: number]: { name: string; abbreviation: string } 
   158: { name: 'Milwaukee Brewers', abbreviation: 'MIL' },
 };
 
-export const NL_EAST_TEAMS = [121, 143, 144, 146, 120]; // Mets, Phillies, Braves, Marlins, Nationals
-
-// MLB team logo URL (PNG format, works better with React Native Image)
-export const getTeamLogoUrl = (teamId: number, size: number = 100): string => {
-  return `https://www.mlbstatic.com/team-logos/${teamId}.svg`;
-};
-
-// Alternative PNG logo URL (better compatibility)
-export const getTeamLogoPngUrl = (teamId: number): string => {
-  return `https://www.mlbstatic.com/team-logos/team-cap-on-light/${teamId}.svg`;
-};
-
 // Ballpark coordinates and dome status, keyed by home team ID
 export const BALLPARK_INFO: Record<number, { lat: number; lng: number; name: string; dome: boolean; timezone: string }> = {
   108: { lat: 33.8003, lng: -117.8827, name: 'Angel Stadium',          dome: false, timezone: 'America/Los_Angeles' },
@@ -190,12 +159,12 @@ export const BALLPARK_INFO: Record<number, { lat: number; lng: number; name: str
   114: { lat: 41.4962, lng: -81.6852,  name: 'Progressive Field',      dome: false, timezone: 'America/New_York' },
   115: { lat: 39.7559, lng: -104.9942, name: 'Coors Field',            dome: false, timezone: 'America/Denver' },
   116: { lat: 42.3390, lng: -83.0485,  name: 'Comerica Park',          dome: false, timezone: 'America/New_York' },
-  117: { lat: 29.7572, lng: -95.3555,  name: 'Minute Maid Park',       dome: true,  timezone: 'America/Chicago' },
+  117: { lat: 29.7572, lng: -95.3555,  name: 'Daikin Park',            dome: true,  timezone: 'America/Chicago' },
   118: { lat: 39.0514, lng: -94.4803,  name: 'Kauffman Stadium',       dome: false, timezone: 'America/Chicago' },
   119: { lat: 34.0739, lng: -118.2400, name: 'Dodger Stadium',         dome: false, timezone: 'America/Los_Angeles' },
   120: { lat: 38.8730, lng: -77.0074,  name: 'Nationals Park',         dome: false, timezone: 'America/New_York' },
   121: { lat: 40.7571, lng: -73.8458,  name: 'Citi Field',             dome: false, timezone: 'America/New_York' },
-  133: { lat: 37.7516, lng: -122.2005, name: 'Oakland Coliseum',       dome: false, timezone: 'America/Los_Angeles' },
+  133: { lat: 38.5804, lng: -121.5138, name: 'Sutter Health Park',     dome: false, timezone: 'America/Los_Angeles' },
   134: { lat: 40.4469, lng: -80.0057,  name: 'PNC Park',               dome: false, timezone: 'America/New_York' },
   135: { lat: 32.7073, lng: -117.1567, name: 'Petco Park',             dome: false, timezone: 'America/Los_Angeles' },
   136: { lat: 47.5914, lng: -122.3325, name: 'T-Mobile Park',          dome: true,  timezone: 'America/Los_Angeles' },
@@ -207,8 +176,25 @@ export const BALLPARK_INFO: Record<number, { lat: number; lng: number; name: str
   142: { lat: 44.9817, lng: -93.2778,  name: 'Target Field',           dome: false, timezone: 'America/Chicago' },
   143: { lat: 39.9056, lng: -75.1665,  name: 'Citizens Bank Park',     dome: false, timezone: 'America/New_York' },
   144: { lat: 33.8908, lng: -84.4677,  name: 'Truist Park',            dome: false, timezone: 'America/New_York' },
-  145: { lat: 41.8300, lng: -87.6339,  name: 'Guaranteed Rate Field',  dome: false, timezone: 'America/Chicago' },
+  145: { lat: 41.8300, lng: -87.6339,  name: 'Rate Field',             dome: false, timezone: 'America/Chicago' },
   146: { lat: 25.7781, lng: -80.2196,  name: 'loanDepot park',         dome: true,  timezone: 'America/New_York' },
   147: { lat: 40.8296, lng: -73.9262,  name: 'Yankee Stadium',         dome: false, timezone: 'America/New_York' },
   158: { lat: 43.0281, lng: -87.9712,  name: 'American Family Field',  dome: true,  timezone: 'America/Chicago' },
 };
+
+/** Batting lines at or above `good` show green, at or above `average` amber, below that red. */
+export const HITTING_TIERS = {
+  AVG: { good: 0.3, average: 0.25 },
+  OBP: { good: 0.35, average: 0.3 },
+  SLG: { good: 0.45, average: 0.35 },
+  OPS: { good: 0.8, average: 0.7 },
+} as const;
+
+export const hittingColor = (stat: keyof typeof HITTING_TIERS, value: number): string => {
+  const { good, average } = HITTING_TIERS[stat];
+  return value >= good ? COLORS.success : value >= average ? COLORS.warning : COLORS.danger;
+};
+
+export const TEAM_LIST = Object.entries(MLB_TEAMS)
+  .map(([id, team]) => ({ id: Number(id), ...team }))
+  .sort((a, b) => a.name.localeCompare(b.name));

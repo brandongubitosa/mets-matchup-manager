@@ -1,40 +1,18 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
-import { COLORS, SPACING, RADIUS, FONT_SIZE } from '../constants';
+import { COLORS, HITTING_TIERS, SPACING, RADIUS, FONT_SIZE, hittingColor } from '../constants';
 
 interface StatBarProps {
-  label: string;
-  value: number;        // The actual value (e.g., 0.300)
-  maxValue?: number;    // The max for the bar scale (e.g., 1.0 for AVG)
-  displayValue: string; // The formatted string to show (e.g., ".300")
-  color?: string;
-  thresholds?: {
-    good: number;
-    average: number;
-  };
+  stat: keyof typeof HITTING_TIERS;
+  value: string;
+  maxValue: number;
 }
 
-const getColorForValue = (
-  value: number,
-  thresholds?: { good: number; average: number }
-): string => {
-  if (!thresholds) return COLORS.primary;
-  if (value >= thresholds.good) return COLORS.success;
-  if (value >= thresholds.average) return COLORS.warning;
-  return COLORS.danger;
-};
-
-export const StatBar: React.FC<StatBarProps> = ({
-  label,
-  value,
-  maxValue = 1,
-  displayValue,
-  color,
-  thresholds,
-}) => {
+export const StatBar: React.FC<StatBarProps> = ({ stat, value, maxValue }) => {
   const widthAnim = useRef(new Animated.Value(0)).current;
-  const barColor = color || getColorForValue(value, thresholds);
-  const percentage = Math.min((value / maxValue) * 100, 100);
+  const amount = parseFloat(value) || 0;
+  const barColor = hittingColor(stat, amount);
+  const percentage = Math.min((amount / maxValue) * 100, 100);
 
   useEffect(() => {
     Animated.timing(widthAnim, {
@@ -53,8 +31,8 @@ export const StatBar: React.FC<StatBarProps> = ({
   return (
     <View style={styles.container}>
       <View style={styles.labelRow}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={[styles.value, { color: barColor }]}>{displayValue}</Text>
+        <Text style={styles.label}>{stat}</Text>
+        <Text style={[styles.value, { color: barColor }]}>{value}</Text>
       </View>
       <View style={styles.barBackground}>
         <Animated.View

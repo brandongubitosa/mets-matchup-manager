@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -15,35 +16,31 @@ import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../consta
 import { PredictionHistoryScreenNavigationProp, PredictionHistoryScreenRouteProp } from '../types';
 import { usePredictionHistory, useTodaysGame } from '../hooks';
 import { TeamLogo } from '../components';
-import { predictGame, formatLocalDateYMD } from '../services/mlbApi';
+import { predictGame } from '../services/mlbApi';
+import { shortDate } from '../utils/format';
+import { confidenceLevel } from '../utils/confidence';
+import { toPredictionRecord } from '../utils/predictionRecord';
 
 type Props = {
   navigation: PredictionHistoryScreenNavigationProp;
   route: PredictionHistoryScreenRouteProp;
 };
 
-const formatDate = (dateStr: string): string => {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const date = new Date(y, m - 1, d);
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-};
+const Pill: React.FC<{ label: string; color: string }> = ({ label, color }) => (
+  <View style={[rowStyles.pill, { backgroundColor: `${color}20` }]}>
+    <Text style={[rowStyles.pillText, { color }]}>{label}</Text>
+  </View>
+);
 
-const ConfidenceLabel: React.FC<{ confidence: number }> = ({ confidence }) => {
-  const label =
-    confidence >= 0.4 ? 'High' : confidence >= 0.2 ? 'Moderate' : 'Toss-Up';
-  const color =
-    confidence >= 0.4 ? COLORS.success : confidence >= 0.2 ? COLORS.warning : COLORS.textMuted;
-  return (
-    <View style={[rowStyles.confidencePill, { backgroundColor: `${color}20` }]}>
-      <Text style={[rowStyles.confidenceText, { color }]}>{label}</Text>
-    </View>
-  );
+const resultPill = (isCorrect: boolean | null) => {
+  if (isCorrect === null) return <Pill label="Pending" color={COLORS.textMuted} />;
+  return isCorrect ? <Pill label="✓ Correct" color={COLORS.success} /> : <Pill label="✗ Wrong" color={COLORS.danger} />;
 };
 
 export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) => {
   const { teamId } = route.params;
   const { records, stats, loading, addRecord, refreshResults, clearAll } = usePredictionHistory();
-  const { game, opposingPitcher } = useTodaysGame(teamId);
+  const { game, opposingPitcher, loading: gameLoading } = useTodaysGame(teamId);
   const [refreshing, setRefreshing] = React.useState(false);
   const [seeding, setSeeding] = React.useState(false);
 
@@ -53,7 +50,7 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
     // Seed for pre-game (Preview) and in-progress (Live) games.
     // Skip Final/Postponed/Delayed/Cancelled — too late to record a meaningful prediction.
     const seedableStatuses = ['Preview', 'Live'];
-    if (loading || !game?.gameId || !seedableStatuses.includes(game.status)) return;
+    if (loading || gameLoading || !game?.gameId || !seedableStatuses.includes(game.status)) return;
     if (records.some((r) => r.gameId === game.gameId)) return;
 
     const homeTeamId = game.isHome ? teamId : game.opponent.id;
@@ -73,31 +70,8 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
         gameId: game.gameId,
       });
       if (cancelled) return;
-      if (result.success) {
-        // For live games use the pre-game probability so we track the pre-game forecast,
-        // not the live-adjusted win probability which is influenced by the current score.
-        const preGameProb = (result.data.isLive && result.data.liveGameState?.preGameProbability != null)
-          ? result.data.liveGameState.preGameProbability
-          : result.data.homeWinProbability;
-        const predictedWinner: 'home' | 'away' = preGameProb >= 0.5 ? 'home' : 'away';
-        const confidence = Math.abs(preGameProb - 0.5) * 2;
-
-        await addRecord({
-          gameId: game.gameId,
-          date: formatLocalDateYMD(new Date()),
-          homeTeamId,
-          homeTeamName,
-          awayTeamId,
-          awayTeamName,
-          predictedWinner,
-          homeWinProbability: preGameProb,
-          confidence,
-          actualWinner: null,
-          actualHomeScore: null,
-          actualAwayScore: null,
-          isCorrect: null,
-          savedAt: new Date().toISOString(),
-        });
+      if (result.success && result.data.canRecord) {
+        await addRecord(toPredictionRecord(game.gameId, result.data));
       }
       if (cancelled) return;
       setSeeding(false);
@@ -107,7 +81,7 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
     return () => { cancelled = true; };
   // Only run when records finish loading and game data is available
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, game?.gameId, game?.status]);
+  }, [loading, gameLoading, game?.gameId, game?.status]);
 
   useEffect(() => {
     refreshResults();
@@ -124,6 +98,11 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
   };
 
   const handleClearAll = () => {
+    // React Native's Alert does nothing on the web.
+    if (Platform.OS === 'web') {
+      if (window.confirm('Permanently delete all your prediction records?')) clearAll();
+      return;
+    }
     Alert.alert(
       'Clear Prediction History',
       'This will permanently delete all your prediction records. Are you sure?',
@@ -138,7 +117,6 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <LinearGradient
         colors={[COLORS.primaryDark, COLORS.primary, COLORS.primaryLight]}
         style={styles.header}
@@ -156,7 +134,6 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
         )}
       </LinearGradient>
 
-      {/* Stats summary */}
       {!loading && records.length > 0 && (
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
@@ -212,27 +189,11 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
 
             return (
               <View key={record.gameId} style={rowStyles.card}>
-                {/* Result badge */}
                 <View style={rowStyles.topRow}>
-                  <Text style={rowStyles.date}>{formatDate(record.date)}</Text>
-                  {record.isCorrect === true && (
-                    <View style={[rowStyles.resultBadge, { backgroundColor: `${COLORS.success}20` }]}>
-                      <Text style={[rowStyles.resultText, { color: COLORS.success }]}>✓ Correct</Text>
-                    </View>
-                  )}
-                  {record.isCorrect === false && (
-                    <View style={[rowStyles.resultBadge, { backgroundColor: `${COLORS.danger}20` }]}>
-                      <Text style={[rowStyles.resultText, { color: COLORS.danger }]}>✗ Wrong</Text>
-                    </View>
-                  )}
-                  {record.isCorrect === null && (
-                    <View style={[rowStyles.resultBadge, { backgroundColor: `${COLORS.textMuted}15` }]}>
-                      <Text style={[rowStyles.resultText, { color: COLORS.textMuted }]}>Pending</Text>
-                    </View>
-                  )}
+                  <Text style={rowStyles.date}>{shortDate(record.date, { year: 'numeric' })}</Text>
+                  {resultPill(record.isCorrect)}
                 </View>
 
-                {/* Matchup row */}
                 <View style={rowStyles.matchupRow}>
                   <View style={rowStyles.teamSide}>
                     <TeamLogo teamId={record.awayTeamId} size={28} />
@@ -254,12 +215,13 @@ export const PredictionHistoryScreen: React.FC<Props> = ({ navigation, route }) 
                   </View>
                 </View>
 
-                {/* Prediction chip */}
                 <View style={rowStyles.predRow}>
                   <Text style={rowStyles.predLabel}>Predicted:</Text>
                   <TeamLogo teamId={predictedId} size={14} />
                   <Text style={rowStyles.predTeam}>{predictedAbbr}</Text>
-                  <ConfidenceLabel confidence={record.confidence} />
+                  <View style={rowStyles.confidence}>
+                    <Pill {...confidenceLevel(record.confidence)} />
+                  </View>
                 </View>
               </View>
             );
@@ -398,12 +360,15 @@ const rowStyles = StyleSheet.create({
     color: COLORS.textMuted,
     fontWeight: '600',
   },
-  resultBadge: {
+  confidence: {
+    marginLeft: 'auto',
+  },
+  pill: {
     paddingHorizontal: SPACING.sm,
     paddingVertical: 3,
     borderRadius: RADIUS.full,
   },
-  resultText: {
+  pillText: {
     fontSize: FONT_SIZE.xs,
     fontWeight: '700',
   },
@@ -463,15 +428,5 @@ const rowStyles = StyleSheet.create({
     fontSize: FONT_SIZE.xs,
     fontWeight: '700',
     color: COLORS.textPrimary,
-  },
-  confidencePill: {
-    paddingHorizontal: SPACING.xs,
-    paddingVertical: 2,
-    borderRadius: RADIUS.full,
-    marginLeft: 'auto',
-  },
-  confidenceText: {
-    fontSize: 10,
-    fontWeight: '700',
   },
 });
