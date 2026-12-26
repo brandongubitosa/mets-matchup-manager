@@ -1791,7 +1791,8 @@ const computePitcherFactor = (stats: PitcherSeasonStats, recentEra?: string): nu
   }
 
   if (recentEra) {
-    const recentEraNum = parseFloat(recentEra) || LEAGUE_AVG_ERA;
+    // A scoreless window is 0.00, which the clamp below caps like any other excellent ERA.
+    const recentEraNum = parseFloat(recentEra);
     const recentEraF   = clamp(LEAGUE_AVG_ERA / recentEraNum, 0.6, 1.8);
     // 60% full-season composite, 40% recent ERA
     return 0.60 * seasonFactor + 0.40 * recentEraF;
@@ -1900,13 +1901,14 @@ const fetchBatterPredictionStats = async (
 
     // Recent 15-day OPS
     const recentSplit = combinedSplit(recentRes.data?.stats?.[0]?.splits);
-    let recentOPS   = 0;
+    // undefined = too little recent data; 0 is a real result (a hitless stretch)
+    let recentOPS: number | undefined;
     let recentGames = 0;
     if (recentSplit?.stat) {
       const calc = calculateStats(recentSplit.stat as Parameters<typeof calculateStats>[0]);
       const ops  = parseFloat(calc.ops);
       recentGames = recentSplit.stat.gamesPlayed ?? 0;
-      if (ops > 0 && recentGames >= 3) recentOPS = ops;
+      if ((recentSplit.stat.atBats ?? 0) > 0 && recentGames >= 3 && Number.isFinite(ops)) recentOPS = ops;
     }
 
     // H2H — career totals vs this pitcher (same aggregation as MatchupDetail career table)
@@ -1932,17 +1934,16 @@ const fetchBatterPredictionStats = async (
 
     // Blend: season + recent form + H2H (weight depends on availability)
     let effectiveOPS = seasonOPS;
-    const hasRecent  = recentOPS > 0 && recentGames >= 3;
 
-    if (h2hAtBats >= 5 && hasRecent) {
+    if (h2hAtBats >= 5 && recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.35 + recentOPS * 0.25 + h2hOPS * 0.40;
     } else if (h2hAtBats >= 5) {
       effectiveOPS = seasonOPS * 0.50 + h2hOPS * 0.50;
-    } else if (h2hAtBats >= 2 && hasRecent) {
+    } else if (h2hAtBats >= 2 && recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.45 + recentOPS * 0.30 + h2hOPS * 0.25;
     } else if (h2hAtBats >= 2) {
       effectiveOPS = seasonOPS * 0.75 + h2hOPS * 0.25;
-    } else if (hasRecent) {
+    } else if (recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.55 + recentOPS * 0.45;
     }
 
@@ -1954,7 +1955,7 @@ const fetchBatterPredictionStats = async (
       fullName: batter.fullName,
       batSide,
       seasonOPS,
-      recentOPS:   recentOPS > 0 ? recentOPS   : undefined,
+      recentOPS,
       recentGames: recentGames   ? recentGames  : undefined,
       h2hOPS,
       h2hAtBats,
@@ -2049,11 +2050,13 @@ const buildTeamData = async (
   if (pitcherRecentResult) {
     try {
       const resStat = combinedSplit(
-        (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ team?: unknown; stat?: { era?: string } }> }> } })
+        (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ team?: unknown; stat?: { era?: string; inningsPitched?: string } }> }> } })
           ?.data?.stats?.[0]?.splits
       )?.stat;
       const era = resStat?.era;
-      if (era && parseFloat(era) > 0) pitcherRecentEra = era;
+      if (era && parseIPtoDecimal(resStat?.inningsPitched ?? '0') > 0 && Number.isFinite(parseFloat(era))) {
+        pitcherRecentEra = era;
+      }
     } catch { /* ignore */ }
   }
 

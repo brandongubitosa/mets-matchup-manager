@@ -488,8 +488,8 @@ describe('mlbApi', () => {
   describe('predictGame recent form', () => {
     const line = (gamesPlayed: number, hits: number) => ({ gamesPlayed, atBats: gamesPlayed * 4, hits });
     const season = line(100, 100); // .250/.250
-    const oneTeam = { team: { id: 9 }, stat: { ...line(4, 0), era: '9.00' } };
-    const total = { stat: { ...line(10, 20), era: '2.50' } }; // .500/.500
+    const oneTeam = { team: { id: 9 }, stat: { ...line(4, 0), era: '9.00', inningsPitched: '4.0' } };
+    const total = { stat: { ...line(10, 20), era: '2.50', inningsPitched: '18.0' } }; // .500/.500
 
     const run = async (recentSplits: object[]) => {
       mockGet.mockImplementation(async (url: string) => {
@@ -521,6 +521,13 @@ describe('mlbApi', () => {
       expect(team.batters[0].recentOPS).toBeCloseTo(1.0);
       expect(team.batters[0].seasonOPS).toBeCloseTo(0.5);
       expect(team.pitcherRecentEra).toBe('2.50');
+    });
+
+    it('counts a hitless stretch and a scoreless stretch as real form', async () => {
+      const team = await run([{ stat: { ...line(5, 0), era: '0.00', inningsPitched: '7.0' } }]);
+      expect(team.batters[0].recentOPS).toBe(0);
+      expect(team.batters[0].effectiveOPS).toBeCloseTo(0.3); // 0.5 * 0.55, raised to the 0.3 floor
+      expect(team.pitcherRecentEra).toBe('0.00');
     });
 
     it('falls back to season form when there were no games in the window', async () => {
