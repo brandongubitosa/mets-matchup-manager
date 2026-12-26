@@ -36,7 +36,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const isFocused = useIsFocused();
   const { team: selectedTeam, setTeam: setSelectedTeam, isLoading } = usePersistedTeam();
   const { isTablet } = useResponsiveLayout();
-  const { stats: predStats } = usePredictionHistory();
+  const { stats: predStats, reload: reloadPredictions } = usePredictionHistory();
   const [hasLiveGames, setHasLiveGames] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [teamSearch, setTeamSearch] = useState('');
@@ -52,6 +52,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 
   useEffect(() => {
     if (!isFocused) return;
+    reloadPredictions();
     let cancelled = false;
 
     const tick = async () => {
@@ -66,7 +67,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [isFocused]);
+  }, [isFocused, reloadPredictions]);
+
+  const closePicker = () => {
+    setShowPicker(false);
+    setTeamSearch('');
+  };
 
   const filteredTeams = teamSearch
     ? teamList.filter(
@@ -127,7 +133,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
         {/* Today's Game — fills available vertical space */}
         <AnimatedCard delay={0} style={styles.gameCardWrapper}>
           <TodaysGameCard
-            compact
             teamId={selectedTeam.id}
             teamName={selectedTeam.name}
             onViewMatchups={(opponentId: number, opponentName: string) =>
@@ -150,18 +155,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                 opponentPitcherId: opposingPitcher?.id,
               })
             }
-            onProbablePitcherPress={(pitcher, opponentTeamId, opponentTeamName) =>
-              navigation.navigate('PlayerBackCard', {
-                playerId: pitcher.id,
-                opponentTeamId,
-                opponentTeamName,
-              })
-            }
             onPlayerPress={(playerId, opponentTeamId, opponentTeamName) =>
               navigation.navigate('PlayerBackCard', {
                 playerId,
-                opponentTeamId,
-                opponentTeamName,
+                gameTeams: [selectedTeam, { id: opponentTeamId, name: opponentTeamName }],
               })
             }
           />
@@ -300,7 +297,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       </View>
 
       {/* ── Team Picker Modal ── */}
-      <Modal visible={showPicker} animationType="slide" transparent accessibilityViewIsModal>
+      <Modal
+        visible={showPicker}
+        animationType="slide"
+        transparent
+        accessibilityViewIsModal
+        onRequestClose={closePicker}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalKeyboardRoot}
@@ -311,7 +314,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Your Team</Text>
               <TouchableOpacity
-                onPress={() => { setShowPicker(false); setTeamSearch(''); }}
+                onPress={closePicker}
                 style={styles.modalCloseIcon}
                 accessibilityRole="button"
                 accessibilityLabel="Close team picker"
@@ -352,7 +355,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                 return (
                   <TouchableOpacity
                     style={[styles.teamOption, isSelected && styles.teamOptionSelected]}
-                    onPress={() => { setSelectedTeam(item); setShowPicker(false); setTeamSearch(''); }}
+                    onPress={() => { setSelectedTeam(item); closePicker(); }}
                     activeOpacity={0.6}
                   >
                     <TeamLogo teamId={item.id} size={36} />

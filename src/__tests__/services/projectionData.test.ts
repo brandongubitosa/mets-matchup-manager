@@ -8,15 +8,9 @@ import {
   normalizeName,
   slimHitting,
 } from '../../projection/buildData';
-import {
-  METS_TEAM_ID,
-  getFreeAgents,
-  getPlayerTeamId,
-  getRoster,
-  getSchedule,
-  getTeams,
-  projectionSeason,
-} from '../../services/projectionData';
+import { getFreeAgents, seasonData } from '../../services/projectionData';
+
+const METS = 121;
 
 const hit = (pa: number, hr: number) => ({ plateAppearances: pa, homeRuns: hr, atBats: pa - 10, hits: 50 });
 
@@ -133,22 +127,17 @@ describe('buildData transforms', () => {
 
 describe('projection snapshot', () => {
   it('has all 30 teams with full 40-man rosters', () => {
-    expect(getTeams()).toHaveLength(30);
-    expect(getRoster(METS_TEAM_ID).length).toBeGreaterThan(30);
+    expect(seasonData.teams).toHaveLength(30);
+    expect(seasonData.rosters[METS].filter((id) => seasonData.players[id]).length).toBeGreaterThan(30);
   });
 
   it('has a full regular season schedule', () => {
-    expect(getSchedule(METS_TEAM_ID)).toHaveLength(162);
-    expect(projectionSeason).toBeGreaterThan(2025);
+    expect(seasonData.schedule.filter((g) => g.home === METS || g.away === METS)).toHaveLength(162);
+    expect(seasonData.season).toBeGreaterThan(2025);
   });
 
   it('links most free agents to MLB ids', () => {
     const fas = getFreeAgents();
     expect(fas.filter((f) => f.mlbId != null).length / fas.length).toBeGreaterThan(0.9);
-  });
-
-  it('finds the team for a rostered player', () => {
-    const [first] = getRoster(METS_TEAM_ID);
-    expect(getPlayerTeamId(first.id)).toBe(METS_TEAM_ID);
   });
 });

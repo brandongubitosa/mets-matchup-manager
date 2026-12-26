@@ -654,8 +654,10 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
                       ? () =>
                           navigation.navigate('PlayerBackCard', {
                             playerId: awayTeam.pitcher!.id,
-                            opponentTeamId: homeTeam.teamId,
-                            opponentTeamName: homeTeam.teamName,
+                            gameTeams: [
+                              { id: homeTeam.teamId, name: homeTeam.teamName },
+                              { id: awayTeam.teamId, name: awayTeam.teamName },
+                            ],
                             backToGamePrediction: gpParams,
                           })
                       : undefined
@@ -682,8 +684,10 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
                       ? () =>
                           navigation.navigate('PlayerBackCard', {
                             playerId: homeTeam.pitcher!.id,
-                            opponentTeamId: awayTeam.teamId,
-                            opponentTeamName: awayTeam.teamName,
+                            gameTeams: [
+                              { id: homeTeam.teamId, name: homeTeam.teamName },
+                              { id: awayTeam.teamId, name: awayTeam.teamName },
+                            ],
                             backToGamePrediction: gpParams,
                           })
                       : undefined

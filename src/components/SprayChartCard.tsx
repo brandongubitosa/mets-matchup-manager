@@ -123,7 +123,6 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
               const pct = count / data.total;
               const midAngle = (section.startAngle + section.endAngle) / 2;
               const labelPt = polar(midAngle, LABEL_R, cx, cy);
-              const pctPt = polar(midAngle, LABEL_R + 16, cx, cy);
 
               return (
                 <React.Fragment key={section.key}>
@@ -144,7 +143,7 @@ export const SprayChartCard: React.FC<SprayChartCardProps> = ({
                     {section.label}
                   </SvgText>
                   <SvgText
-                    x={pctPt.x}
+                    x={labelPt.x}
                     y={labelPt.y + 8}
                     textAnchor="middle"
                     fontSize={11}

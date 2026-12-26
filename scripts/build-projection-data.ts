@@ -7,16 +7,17 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { seasonArg } from './lib/season.mjs';
 import { fetchSnapshot } from './lib/snapshot.ts';
 
-// Default: next season during the offseason (October onward), otherwise the current season.
-const season = Number(process.argv[2]) || new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0);
+const season = seasonArg();
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 let freeAgents = [];
 try {
   freeAgents = JSON.parse(readFileSync(join(root, 'src/data/freeAgents.json'), 'utf8')).players;
-} catch {
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   console.warn('  src/data/freeAgents.json not found; run `npm run refresh:fa` to include free agents');
 }
 

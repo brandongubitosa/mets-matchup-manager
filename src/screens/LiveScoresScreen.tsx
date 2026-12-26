@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
-  Animated,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +13,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW, MLB_TEAMS } from '../constants';
 import { LiveScoresScreenNavigationProp, LiveScoresScreenRouteProp, LiveGame } from '../types';
 import { useLiveScores } from '../hooks/useLiveScores';
-import { TeamLogo } from '../components';
+import { PulsingDot, TeamLogo } from '../components';
+import { formatGameTime } from '../utils/format';
 import {
   buildGamePredictionRouteParams,
   isGameFinal,
@@ -28,15 +28,6 @@ type LiveScoresScreenProps = {
   route: LiveScoresScreenRouteProp;
 };
 
-const formatGameTime = (isoString: string): string => {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-};
-
 const formatLastUpdated = (date: Date): string => {
   return date.toLocaleTimeString('en-US', {
     hour: 'numeric',
@@ -44,23 +35,6 @@ const formatLastUpdated = (date: Date): string => {
     second: '2-digit',
     hour12: true,
   });
-};
-
-const PulsingDot: React.FC = () => {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 0.3, duration: 800, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-      ])
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [pulseAnim]);
-
-  return <Animated.View style={[styles.pulseDot, { opacity: pulseAnim }]} />;
 };
 
 const InningIndicator: React.FC<{ game: LiveGame }> = ({ game }) => {
@@ -97,7 +71,7 @@ const GameStatusBadge: React.FC<{ game: LiveGame }> = ({ game }) => {
   if (isGameInProgress(game)) {
     return (
       <View style={[styles.statusBadge, styles.statusLive]}>
-        <PulsingDot />
+        <PulsingDot size={6} color={COLORS.danger} />
         <Text style={styles.statusLiveText}>LIVE</Text>
       </View>
     );
@@ -130,21 +104,33 @@ const LiveGameCard: React.FC<{
   game: LiveGame;
   isHighlighted: boolean;
   onGamePress: () => void;
-  onProbablePitcherPress?: (payload: {
-    playerId: number;
-    opponentTeamId: number;
-    opponentTeamName: string;
-  }) => void;
-}> = ({ game, isHighlighted, onGamePress, onProbablePitcherPress }) => {
+  onPitcherPress: (playerId: number) => void;
+}> = ({ game, isHighlighted, onGamePress, onPitcherPress }) => {
   const isLive = isGameInProgress(game);
   const isFinal = isGameFinal(game);
   const hasStarted = isScoreboardStarted(game);
 
-  const awayAbbr = MLB_TEAMS[game.awayTeam.id]?.abbreviation ?? '???';
-  const homeAbbr = MLB_TEAMS[game.homeTeam.id]?.abbreviation ?? '???';
-
-  const awayWinning = hasStarted && game.awayScore > game.homeScore;
-  const homeWinning = hasStarted && game.homeScore > game.awayScore;
+  const abbrOf = (teamId: number) => MLB_TEAMS[teamId]?.abbreviation ?? '???';
+  const sides = [
+    {
+      team: game.awayTeam,
+      abbr: abbrOf(game.awayTeam.id),
+      score: game.awayScore,
+      winning: hasStarted && game.awayScore > game.homeScore,
+      pitcher: game.awayProbablePitcher,
+      hits: game.awayHits,
+      errors: game.awayErrors,
+    },
+    {
+      team: game.homeTeam,
+      abbr: abbrOf(game.homeTeam.id),
+      score: game.homeScore,
+      winning: hasStarted && game.homeScore > game.awayScore,
+      pitcher: game.homeProbablePitcher,
+      hits: game.homeHits,
+      errors: game.homeErrors,
+    },
+  ];
 
   return (
     <TouchableOpacity
@@ -153,7 +139,7 @@ const LiveGameCard: React.FC<{
       activeOpacity={0.88}
       accessibilityRole="button"
       accessibilityHint="Opens prediction, lineups, and matchup details for this game"
-      accessibilityLabel={`${awayAbbr} at ${homeAbbr}. Tap for matchup details.`}
+      accessibilityLabel={`${sides[0].abbr} at ${sides[1].abbr}. Tap for matchup details.`}
     >
       {isHighlighted && <View style={styles.highlightStripe} />}
 
@@ -166,69 +152,27 @@ const LiveGameCard: React.FC<{
 
         {/* Scoreboard */}
         <View style={styles.scoreboard}>
-          {/* Away team row */}
-          <View style={styles.teamRow}>
-            <TeamLogo teamId={game.awayTeam.id} size={28} />
-            <Text style={[styles.teamName, awayWinning && styles.teamNameWinning]} numberOfLines={1}>
-              {awayAbbr}
-            </Text>
-            {!hasStarted && game.awayProbablePitcher && (
-              <TouchableOpacity
-                onPress={() =>
-                  onProbablePitcherPress?.({
-                    playerId: game.awayProbablePitcher!.id,
-                    opponentTeamId: game.homeTeam.id,
-                    opponentTeamName: game.homeTeam.name,
-                  })
-                }
-                disabled={!onProbablePitcherPress}
-                activeOpacity={0.7}
-                style={styles.probablePitcherHit}
-              >
-                <Text style={styles.probablePitcher} numberOfLines={1}>
-                  {game.awayProbablePitcher.fullName}
-                </Text>
-              </TouchableOpacity>
-            )}
-            <View style={styles.scoreSpacer} />
-            {hasStarted && (
-              <Text style={[styles.score, awayWinning && styles.scoreWinning]}>
-                {game.awayScore}
+          {sides.map(({ team, abbr, score, winning, pitcher }) => (
+            <View key={team.id} style={styles.teamRow}>
+              <TeamLogo teamId={team.id} size={28} />
+              <Text style={[styles.teamName, winning && styles.teamNameWinning]} numberOfLines={1}>
+                {abbr}
               </Text>
-            )}
-          </View>
-
-          {/* Home team row */}
-          <View style={styles.teamRow}>
-            <TeamLogo teamId={game.homeTeam.id} size={28} />
-            <Text style={[styles.teamName, homeWinning && styles.teamNameWinning]} numberOfLines={1}>
-              {homeAbbr}
-            </Text>
-            {!hasStarted && game.homeProbablePitcher && (
-              <TouchableOpacity
-                onPress={() =>
-                  onProbablePitcherPress?.({
-                    playerId: game.homeProbablePitcher!.id,
-                    opponentTeamId: game.awayTeam.id,
-                    opponentTeamName: game.awayTeam.name,
-                  })
-                }
-                disabled={!onProbablePitcherPress}
-                activeOpacity={0.7}
-                style={styles.probablePitcherHit}
-              >
-                <Text style={styles.probablePitcher} numberOfLines={1}>
-                  {game.homeProbablePitcher.fullName}
-                </Text>
-              </TouchableOpacity>
-            )}
-            <View style={styles.scoreSpacer} />
-            {hasStarted && (
-              <Text style={[styles.score, homeWinning && styles.scoreWinning]}>
-                {game.homeScore}
-              </Text>
-            )}
-          </View>
+              {!hasStarted && pitcher && (
+                <TouchableOpacity
+                  onPress={() => onPitcherPress(pitcher.id)}
+                  activeOpacity={0.7}
+                  style={styles.probablePitcherHit}
+                >
+                  <Text style={styles.probablePitcher} numberOfLines={1}>
+                    {pitcher.fullName}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <View style={styles.scoreSpacer} />
+              {hasStarted && <Text style={[styles.score, winning && styles.scoreWinning]}>{score}</Text>}
+            </View>
+          ))}
         </View>
 
         {/* Inning indicator for live games */}
@@ -247,18 +191,14 @@ const LiveGameCard: React.FC<{
               <Text style={styles.rheColHeader}>H</Text>
               <Text style={styles.rheColHeader}>E</Text>
             </View>
-            <View style={styles.rheRow}>
-              <Text style={styles.rheTeam}>{awayAbbr}</Text>
-              <Text style={[styles.rheValue, awayWinning && styles.rheValueBold]}>{game.awayScore}</Text>
-              <Text style={styles.rheValue}>{game.awayHits ?? '—'}</Text>
-              <Text style={styles.rheValue}>{game.awayErrors ?? '—'}</Text>
-            </View>
-            <View style={styles.rheRow}>
-              <Text style={styles.rheTeam}>{homeAbbr}</Text>
-              <Text style={[styles.rheValue, homeWinning && styles.rheValueBold]}>{game.homeScore}</Text>
-              <Text style={styles.rheValue}>{game.homeHits ?? '—'}</Text>
-              <Text style={styles.rheValue}>{game.homeErrors ?? '—'}</Text>
-            </View>
+            {sides.map(({ team, abbr, score, winning, hits, errors }) => (
+              <View key={team.id} style={styles.rheRow}>
+                <Text style={styles.rheTeam}>{abbr}</Text>
+                <Text style={[styles.rheValue, winning && styles.rheValueBold]}>{score}</Text>
+                <Text style={styles.rheValue}>{hits ?? '—'}</Text>
+                <Text style={styles.rheValue}>{errors ?? '—'}</Text>
+              </View>
+            ))}
           </View>
         )}
         <View style={styles.tapHintRow}>
@@ -308,7 +248,7 @@ export const LiveScoresScreen: React.FC<LiveScoresScreenProps> = ({ navigation, 
             <Text style={styles.headerTitle}>Live Scores</Text>
             {hasLiveGames && (
               <View style={styles.liveIndicator}>
-                <PulsingDot />
+                <PulsingDot size={6} color={COLORS.danger} />
                 <Text style={styles.liveCountText}>
                   {games.filter(isGameInProgress).length} live
                 </Text>
@@ -378,11 +318,10 @@ export const LiveScoresScreen: React.FC<LiveScoresScreenProps> = ({ navigation, 
                   buildGamePredictionRouteParams(item, highlightTeamId)
                 )
               }
-              onProbablePitcherPress={({ playerId, opponentTeamId, opponentTeamName }) =>
+              onPitcherPress={(playerId) =>
                 navigation.navigate('PlayerBackCard', {
                   playerId,
-                  opponentTeamId,
-                  opponentTeamName,
+                  gameTeams: [item.homeTeam, item.awayTeam],
                   backToLiveScores: { highlightTeamId },
                 })
               }
@@ -617,12 +556,6 @@ const styles = StyleSheet.create({
   },
 
   // Pulsing dot (reused from TodaysGameCard pattern)
-  pulseDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.danger,
-  },
 
   // Outs indicator
   outsRow: {

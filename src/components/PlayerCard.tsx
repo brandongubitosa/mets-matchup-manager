@@ -1,38 +1,36 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Platform, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SPACING, RADIUS, FONT_SIZE, SHADOW } from '../constants';
 import { lightImpact } from '../utils/haptics';
+import { getHeadshotUrl } from '../utils/headshot';
 import { Player, RosterPlayer } from '../types';
 
 interface PlayerCardProps {
   player: Player | RosterPlayer;
-  onPress?: () => void;
+  onPress: () => void;
   selected?: boolean;
-  showPosition?: boolean;
   variant?: 'card' | 'list';
+  /** Width of the 'card' variant. */
+  width?: number;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const CARD_WIDTH = (SCREEN_WIDTH - SPACING.md * 2 - SPACING.sm) / 2;
-const CARD_HEIGHT = CARD_WIDTH * 1.35;
-
-const getHeadshotUrl = (playerId: number): string =>
-  `https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png/w_213,q_auto:best/v1/people/${playerId}/headshot/67/current`;
-
-const isPitcherPosition = (positionType?: string) => positionType === 'Pitcher';
+const CURSOR = Platform.OS === 'web' ? { cursor: 'pointer' as const } : null;
 
 export const PlayerCard: React.FC<PlayerCardProps> = ({
   player,
   onPress,
   selected = false,
-  showPosition = true,
   variant = 'card',
+  width = 170,
 }) => {
   const [imageError, setImageError] = useState(false);
   const jerseyNumber = 'jerseyNumber' in player ? player.jerseyNumber : player.primaryNumber;
-  const positionType = player.position?.type;
-  const isPitcher = isPitcherPosition(positionType);
+  const isPitcher = player.position?.type === 'Pitcher';
+  const press = () => {
+    lightImpact();
+    onPress();
+  };
 
   // ─── Baseball Card Variant ────────────────────────────────────────────────
   if (variant === 'card') {
@@ -46,25 +44,16 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
       ? player.pitchHand.code === 'R' ? 'RHP' : 'LHP'
       : null;
 
+    const photoSize = width * 0.72;
+    const photoShape = { width: photoSize, height: photoSize, borderRadius: photoSize / 2 };
+
     return (
       <TouchableOpacity
-        onPress={
-          onPress
-            ? () => {
-                lightImpact();
-                onPress();
-              }
-            : undefined
-        }
+        onPress={press}
         activeOpacity={0.85}
-        style={[
-          styles.cardWrapper,
-          selected && styles.cardWrapperSelected,
-          Platform.OS === 'web' ? { cursor: 'pointer' as unknown as undefined } : {},
-        ]}
-        accessibilityRole={onPress ? 'button' : undefined}
-        accessibilityLabel={onPress ? player.fullName : undefined}
-        accessibilityState={onPress ? { selected } : undefined}
+        style={[styles.cardWrapper, { width, height: width * 1.35 }, CURSOR]}
+        accessibilityRole="button"
+        accessibilityLabel={player.fullName}
       >
         <LinearGradient colors={cardColors} style={styles.cardGradient}>
           {/* Top row: jersey + position */}
@@ -74,7 +63,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
                 <Text style={styles.jerseyText}>#{jerseyNumber}</Text>
               </View>
             ) : <View />}
-            {showPosition && player.position?.abbreviation ? (
+            {player.position?.abbreviation ? (
               <View style={[styles.positionBadge, isPitcher && styles.positionBadgePitcher]}>
                 <Text style={styles.positionBadgeText}>{player.position.abbreviation}</Text>
               </View>
@@ -86,12 +75,12 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             {!imageError ? (
               <Image
                 source={{ uri: getHeadshotUrl(player.id) }}
-                style={styles.cardHeadshot}
+                style={[styles.cardHeadshot, photoShape]}
                 onError={() => setImageError(true)}
                 resizeMode="cover"
               />
             ) : (
-              <View style={styles.cardHeadshotFallback}>
+              <View style={[styles.cardHeadshotFallback, photoShape]}>
                 <Text style={styles.cardHeadshotInitial}>
                   {player.fullName?.charAt(0) ?? '?'}
                 </Text>
@@ -114,15 +103,6 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
               <Text style={styles.cardHandedness}>{handedness}</Text>
             ) : null}
           </LinearGradient>
-
-          {/* Selected overlay */}
-          {selected && (
-            <View style={styles.cardSelectedOverlay}>
-              <View style={styles.cardCheckCircle}>
-                <View style={styles.cardCheckMark} />
-              </View>
-            </View>
-          )}
         </LinearGradient>
       </TouchableOpacity>
     );
@@ -137,20 +117,13 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
         styles.listContainer,
         selected && styles.listSelected,
         { borderLeftColor: accent },
-        Platform.OS === 'web' ? { cursor: 'pointer' as unknown as undefined } : {},
+        CURSOR,
       ]}
-      onPress={
-        onPress
-          ? () => {
-              lightImpact();
-              onPress();
-            }
-          : undefined
-      }
+      onPress={press}
       activeOpacity={0.7}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? player.fullName : undefined}
-      accessibilityState={onPress ? { selected } : undefined}
+      accessibilityRole="button"
+      accessibilityLabel={player.fullName}
+      accessibilityState={{ selected }}
     >
       <View style={styles.listPhotoContainer}>
         {!imageError ? (
@@ -175,9 +148,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
       </View>
       <View style={styles.listInfo}>
         <Text style={styles.listName} numberOfLines={1}>{player.fullName}</Text>
-        {showPosition && (
-          <Text style={styles.listPosition}>{player.position?.abbreviation || 'N/A'}</Text>
-        )}
+        <Text style={styles.listPosition}>{player.position?.abbreviation || 'N/A'}</Text>
       </View>
       {player.batSide && (
         <View style={styles.listHandedness}>
@@ -205,15 +176,9 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
 const styles = StyleSheet.create({
   // ── Baseball Card ──────────────────────────────────────────────────────────
   cardWrapper: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
     ...SHADOW.md,
-  },
-  cardWrapperSelected: {
-    borderWidth: 2.5,
-    borderColor: COLORS.secondary,
   },
   cardGradient: {
     flex: 1,
@@ -260,16 +225,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardHeadshot: {
-    width: CARD_WIDTH * 0.72,
-    height: CARD_WIDTH * 0.72,
-    borderRadius: (CARD_WIDTH * 0.72) / 2,
     borderWidth: 2,
     borderColor: 'rgba(255,255,255,0.2)',
   },
   cardHeadshotFallback: {
-    width: CARD_WIDTH * 0.72,
-    height: CARD_WIDTH * 0.72,
-    borderRadius: (CARD_WIDTH * 0.72) / 2,
     backgroundColor: 'rgba(255,255,255,0.15)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -308,27 +267,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-  },
-  cardSelectedOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(213,0,50,0.15)',
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    padding: SPACING.sm,
-  },
-  cardCheckCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: COLORS.secondary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cardCheckMark: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: COLORS.white,
   },
 
   // ── List Variant ───────────────────────────────────────────────────────────

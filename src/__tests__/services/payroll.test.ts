@@ -43,9 +43,13 @@ describe('team payroll', () => {
   });
 
   it('removes a rostered player with his contract', () => {
-    const contracted = seasonData.rosters[METS].find((id) => playerCost(id).source === 'contract')!;
+    const contracted = seasonData.rosters[METS].find((id) => playerCost(id).cbt > MIN_SALARY)!;
     const after = teamPayroll(METS, { remove: [contracted] });
     expect(after.delta).toBe(-playerCost(contracted).cbt);
+  });
+
+  it('ignores a saved removal of someone no longer on the roster', () => {
+    expect(teamPayroll(METS, { remove: [1] }).delta).toBe(0);
   });
 
   it('quotes call-ups at the same cost payroll charges', () => {
@@ -65,6 +69,6 @@ describe('team payroll', () => {
 
   it('prices players without a contract at the minimum', () => {
     const callUp = seasonData.callUps[METS][0];
-    expect(playerCost(callUp)).toEqual({ salary: MIN_SALARY, cbt: MIN_SALARY, source: 'minimum' });
+    expect(playerCost(callUp)).toEqual({ salary: MIN_SALARY, cbt: MIN_SALARY });
   });
 });

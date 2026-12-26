@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // Refreshes src/data/payroll.json from FanGraphs RosterResource payroll pages (one per team).
-// FanGraphs blocks plain HTTP clients, so pages are fetched through String (usestring.ai).
 // Usage: node scripts/refresh-payroll.mjs [season]
-// Optional: STRING_API_KEY env var (keyless works within String's free daily allowance: 30 credits).
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchPageData } from './lib/fangraphs.mjs';
+import { seasonArg } from './lib/season.mjs';
 
-// Default: next season during the offseason (October onward), otherwise the current season.
-const season = Number(process.argv[2]) || new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0);
+const season = seasonArg();
 const outPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'payroll.json');
 
 // FanGraphs RosterResource slug -> MLB Stats API team id.
@@ -21,24 +20,12 @@ const TEAMS = {
   marlins: 146, yankees: 147, brewers: 158,
 };
 
-const MIN_SALARY = 780_000; // 2026 league minimum
-
-const headers = { 'Content-Type': 'application/json' };
-if (process.env.STRING_API_KEY) headers.Authorization = `Bearer ${process.env.STRING_API_KEY}`;
+// League minimum. Keep in step with MIN_SALARY in src/services/payroll.ts.
+const MIN_SALARY = 780_000;
 
 const fetchTeam = async (slug) => {
   const url = `https://www.fangraphs.com/roster-resource/payroll/${slug}?season=${season}`;
-  const res = await fetch('https://request.usestring.ai/v1/fetch', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ url, format: 'raw' }),
-  });
-  if (!res.ok) throw new Error(`${slug}: String fetch failed ${res.status} ${await res.text()}`);
-  const html = await res.text();
-  const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-  if (!match) throw new Error(`${slug}: __NEXT_DATA__ not found; page layout may have changed`);
-  const queries = JSON.parse(match[1])?.props?.pageProps?.dehydratedState?.queries ?? [];
-  const data = queries.map((q) => q?.state?.data).find((d) => d && Array.isArray(d.dataContract));
+  const data = (await fetchPageData(url)).find((d) => d && Array.isArray(d.dataContract));
   if (!data) throw new Error(`${slug}: payroll data not found`);
 
   const overall = (data.dataOverall ?? []).find((o) => o.Season === season) ?? {};
@@ -57,8 +44,10 @@ const fetchTeam = async (slug) => {
       estimate: Boolean(year.isEstimate || year.ArbSalaryProjection),
     };
   }
+  const payroll = overall.estPayroll ?? overall.TotalPayroll;
+  if (!payroll || Object.keys(players).length === 0) throw new Error(`${slug}: no ${season} payroll published yet`);
   return {
-    payroll: overall.estPayroll ?? overall.TotalPayroll ?? null,
+    payroll,
     cbtPayroll: overall.estLuxuryTaxPayroll ?? null,
     players,
   };
@@ -68,7 +57,7 @@ const teams = {};
 for (const [slug, id] of Object.entries(TEAMS)) {
   teams[id] = await fetchTeam(slug);
   console.log(
-    `  ${slug.padEnd(13)} payroll $${(teams[id].payroll / 1e6).toFixed(1)}M · CBT $${(teams[id].cbtPayroll / 1e6).toFixed(1)}M · ${Object.keys(teams[id].players).length} contracts`,
+    `  ${slug.padEnd(13)} payroll $${(teams[id].payroll / 1e6).toFixed(1)}M · CBT ${teams[id].cbtPayroll ? `$${(teams[id].cbtPayroll / 1e6).toFixed(1)}M` : 'not listed'} · ${Object.keys(teams[id].players).length} contracts`,
   );
 }
 

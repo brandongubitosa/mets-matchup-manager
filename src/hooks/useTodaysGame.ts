@@ -66,10 +66,16 @@ export const useTodaysGame = (teamId: number): UseTodaysGameReturn => {
         position: { code: '1', name: 'Pitcher', type: 'Pitcher', abbreviation: 'P' },
       });
     }
-    const pitcherResult = probable
-      ? await getPlayerDetails(probable.id)
-      : await getOpposingPitcherForTeam(gameResult.data.gameId, teamId);
+    const myPitcher = gameResult.data.myProbablePitcher;
+    const [pitcherResult, myPitcherResult] = await Promise.all([
+      probable ? getPlayerDetails(probable.id) : getOpposingPitcherForTeam(gameResult.data.gameId, teamId),
+      myPitcher ? getPlayerDetails(myPitcher.id) : null,
+    ]);
     if (request !== latestRequest.current) return;
+    if (myPitcher && myPitcherResult?.success) {
+      const pitchHand = myPitcherResult.data.pitchHand?.code;
+      setGame({ ...gameResult.data, myProbablePitcher: { ...myPitcher, pitchHand } });
+    }
     if (pitcherResult.success) {
       setOpposingPitcher(pitcherResult.data);
     } else if (!probable) {

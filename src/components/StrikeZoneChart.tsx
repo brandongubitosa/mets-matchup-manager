@@ -18,13 +18,9 @@ const ZONE_GRID: Record<string, [number, number]> = {
   '07': [2, 0], '08': [2, 1], '09': [2, 2],
 };
 
-// Chase zones positioned around the main grid
-// [row, col] using a 5-col, 5-row coordinate system where main zone occupies cols 1-3, rows 1-3
-const CHASE_ZONE_POSITIONS: Record<string, { x: number; y: number; width: number; height: number }> = {
-  '11': { x: 0, y: 0, width: 3, height: 1 },      // top-left chase
-  '12': { x: 3, y: 0, width: 1, height: 3 },      // right chase
-  '13': { x: 0, y: 3, width: 3, height: 1 },      // bottom chase
-  '14': { x: 0, y: 0, width: 1, height: 3 },      // left chase
+// Outside the strike zone, each quadrant is one zone: [right half, bottom half]
+const CHASE_QUADRANTS: Record<string, [number, number]> = {
+  '11': [0, 0], '12': [1, 0], '13': [0, 1], '14': [1, 1],
 };
 
 const getZoneColor = (value: string): string => {
@@ -115,24 +111,15 @@ export const StrikeZoneChart: React.FC<StrikeZoneChartProps> = ({
       );
     });
 
-  const renderChaseZones = () => {
-    const chaseData: Array<{ key: string; x: number; y: number; w: number; h: number }> = [
-      // Top strip (zone 11)
-      { key: '11', x: originX, y: originY - CHASE, w: zoneW, h: CHASE },
-      // Right strip (zone 12)
-      { key: '12', x: originX + zoneW, y: originY, w: CHASE, h: zoneH },
-      // Bottom strip (zone 13)
-      { key: '13', x: originX, y: originY + zoneH, w: zoneW, h: CHASE },
-      // Left strip (zone 14)
-      { key: '14', x: originX - CHASE, y: originY, w: CHASE, h: zoneH },
-    ];
-
-    return chaseData.map(({ key, x, y, w, h }) => {
+  const renderChaseZones = () =>
+    Object.entries(CHASE_QUADRANTS).map(([key, [right, bottom]]) => {
       const zone = zoneMap[key];
-      const bg = zone ? getZoneColor(zone.value) : '#F3F4F6';
-      const fg = zone ? getTextColor(zone.value) : '#9CA3AF';
-      const label = zone ? formatAvg(zone.value) : '';
+      const w = CHASE + zoneW / 2;
+      const h = CHASE + zoneH / 2;
+      const x = originX - CHASE + right * w;
+      const y = originY - CHASE + bottom * h;
 
+      // The main grid is drawn on top, leaving an L-shaped border; the label sits in its horizontal arm.
       return (
         <G key={key}>
           <Rect
@@ -140,26 +127,25 @@ export const StrikeZoneChart: React.FC<StrikeZoneChartProps> = ({
             y={y}
             width={w}
             height={h}
-            fill={bg}
-            stroke="#E5E7EB"
-            strokeWidth={1}
+            fill={zone ? getZoneColor(zone.value) : '#F3F4F6'}
+            stroke="#FFFFFF"
+            strokeWidth={1.5}
           />
-          {label ? (
+          {zone && (
             <SvgText
               x={x + w / 2}
-              y={y + h / 2 + 4}
+              y={(bottom ? originY + zoneH : originY - CHASE) + CHASE / 2 + 4}
               textAnchor="middle"
               fontSize={10}
               fontWeight="bold"
-              fill={fg}
+              fill={getTextColor(zone.value)}
             >
-              {label}
+              {formatAvg(zone.value)}
             </SvgText>
-          ) : null}
+          )}
         </G>
       );
     });
-  };
 
   const renderStrikeZoneBorder = () => (
     <Rect
@@ -240,7 +226,7 @@ export const StrikeZoneChart: React.FC<StrikeZoneChartProps> = ({
                 fill="#9CA3AF"
                 letterSpacing={1}
               >
-                PITCHER'S VIEW
+                CATCHER'S VIEW
               </SvgText>
               {renderChaseZones()}
               {renderMainZones()}
