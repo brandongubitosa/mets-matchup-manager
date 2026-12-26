@@ -248,7 +248,7 @@ const pitcherStyles = StyleSheet.create({
 
 const opsSourceLabel = (item: BatterPredictionItem): string => {
   const hasH2H = item.h2hAtBats >= 2;
-  const hasRecent = !!item.recentOPS && !!item.recentGames && item.recentGames >= 3;
+  const hasRecent = item.recentOPS !== undefined && !!item.recentGames && item.recentGames >= 3;
   if (hasH2H && hasRecent) return 'H2H Blend';
   if (hasH2H) return 'H2H+Season';
   if (hasRecent) return 'L15 Blend';
@@ -256,7 +256,7 @@ const opsSourceLabel = (item: BatterPredictionItem): string => {
 };
 
 const formTag = (item: BatterPredictionItem): 'hot' | 'cold' | null => {
-  if (!item.recentOPS || !item.recentGames || item.recentGames < 3) return null;
+  if (item.recentOPS === undefined || !item.recentGames || item.recentGames < 3) return null;
   if (item.recentOPS > item.seasonOPS + 0.050) return 'hot';
   if (item.recentOPS < item.seasonOPS - 0.050) return 'cold';
   return null;

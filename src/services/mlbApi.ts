@@ -1758,6 +1758,13 @@ const dateNDaysAgo = (n: number, fromDate?: string): string => {
   return formatLocalDateYMD(base);
 };
 
+/**
+ * byDateRange returns a row per team plus a combined row with no team. Prefer the combined one, so a
+ * player traded inside the window is not judged on only one of his teams.
+ */
+const combinedSplit = <T extends object>(splits: T[] | undefined): T | undefined =>
+  splits?.find((s) => !(s as { team?: unknown }).team) ?? splits?.[0];
+
 // Combined pitcher quality factor using FIP when available, otherwise ERA
 // FIP removes defense luck: (13×HR + 3×(BB+HBP) - 2×K) / IP + 3.17
 // Weights: FIP(35%) + ERA(20%) + WHIP(25%) + K9(20%), or ERA(50%)+WHIP(30%)+K9(20%) without FIP
@@ -1784,7 +1791,8 @@ const computePitcherFactor = (stats: PitcherSeasonStats, recentEra?: string): nu
   }
 
   if (recentEra) {
-    const recentEraNum = parseFloat(recentEra) || LEAGUE_AVG_ERA;
+    // A scoreless window is 0.00, which the clamp below caps like any other excellent ERA.
+    const recentEraNum = parseFloat(recentEra);
     const recentEraF   = clamp(LEAGUE_AVG_ERA / recentEraNum, 0.6, 1.8);
     // 60% full-season composite, 40% recent ERA
     return 0.60 * seasonFactor + 0.40 * recentEraF;
@@ -1875,7 +1883,7 @@ const fetchBatterPredictionStats = async (
         return hit ? { data: { people: [hit] } } : api.get<MLBPlayerResponse>(`/people/${batter.id}`);
       }),
       api.get<MLBStatsResponse>(
-        `/people/${batter.id}/stats?stats=season&group=hitting&startDate=${start15}&endDate=${today}&gameType=R`
+        `/people/${batter.id}/stats?stats=byDateRange&group=hitting&startDate=${start15}&endDate=${today}&gameType=R`
       ),
     ]) as [{ data: MLBStatsResponse }, { data: MLBPlayerResponse }, { data: MLBStatsResponse }];
 
@@ -1892,14 +1900,15 @@ const fetchBatterPredictionStats = async (
     }
 
     // Recent 15-day OPS
-    const recentSplit = recentRes.data?.stats?.[0]?.splits?.[0];
-    let recentOPS   = 0;
+    const recentSplit = combinedSplit(recentRes.data?.stats?.[0]?.splits);
+    // undefined = too little recent data; 0 is a real result (a hitless stretch)
+    let recentOPS: number | undefined;
     let recentGames = 0;
     if (recentSplit?.stat) {
       const calc = calculateStats(recentSplit.stat as Parameters<typeof calculateStats>[0]);
       const ops  = parseFloat(calc.ops);
       recentGames = recentSplit.stat.gamesPlayed ?? 0;
-      if (ops > 0 && recentGames >= 3) recentOPS = ops;
+      if ((recentSplit.stat.atBats ?? 0) > 0 && recentGames >= 3 && Number.isFinite(ops)) recentOPS = ops;
     }
 
     // H2H — career totals vs this pitcher (same aggregation as MatchupDetail career table)
@@ -1925,17 +1934,16 @@ const fetchBatterPredictionStats = async (
 
     // Blend: season + recent form + H2H (weight depends on availability)
     let effectiveOPS = seasonOPS;
-    const hasRecent  = recentOPS > 0 && recentGames >= 3;
 
-    if (h2hAtBats >= 5 && hasRecent) {
+    if (h2hAtBats >= 5 && recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.35 + recentOPS * 0.25 + h2hOPS * 0.40;
     } else if (h2hAtBats >= 5) {
       effectiveOPS = seasonOPS * 0.50 + h2hOPS * 0.50;
-    } else if (h2hAtBats >= 2 && hasRecent) {
+    } else if (h2hAtBats >= 2 && recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.45 + recentOPS * 0.30 + h2hOPS * 0.25;
     } else if (h2hAtBats >= 2) {
       effectiveOPS = seasonOPS * 0.75 + h2hOPS * 0.25;
-    } else if (hasRecent) {
+    } else if (recentOPS !== undefined) {
       effectiveOPS = seasonOPS * 0.55 + recentOPS * 0.45;
     }
 
@@ -1947,7 +1955,7 @@ const fetchBatterPredictionStats = async (
       fullName: batter.fullName,
       batSide,
       seasonOPS,
-      recentOPS:   recentOPS > 0 ? recentOPS   : undefined,
+      recentOPS,
       recentGames: recentGames   ? recentGames  : undefined,
       h2hOPS,
       h2hAtBats,
@@ -2022,7 +2030,7 @@ const buildTeamData = async (
     // Last 21 days (approx 4-5 starts) for pitcher recent ERA
     pitcherId
       ? api.get(
-          `/people/${pitcherId}/stats?stats=season&group=pitching&startDate=${start21}&endDate=${today}&gameType=R`
+          `/people/${pitcherId}/stats?stats=byDateRange&group=pitching&startDate=${start21}&endDate=${today}&gameType=R`
         ).catch(() => null)
       : Promise.resolve(null),
     getTeamPitchingStats(teamId),
@@ -2041,10 +2049,14 @@ const buildTeamData = async (
   let pitcherRecentEra: string | undefined;
   if (pitcherRecentResult) {
     try {
-      const resStat = (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ stat?: { era?: string } }> }> } })
-        ?.data?.stats?.[0]?.splits?.[0]?.stat;
+      const resStat = combinedSplit(
+        (pitcherRecentResult as { data: { stats?: Array<{ splits?: Array<{ team?: unknown; stat?: { era?: string; inningsPitched?: string } }> }> } })
+          ?.data?.stats?.[0]?.splits
+      )?.stat;
       const era = resStat?.era;
-      if (era && parseFloat(era) > 0) pitcherRecentEra = era;
+      if (era && parseIPtoDecimal(resStat?.inningsPitched ?? '0') > 0 && Number.isFinite(parseFloat(era))) {
+        pitcherRecentEra = era;
+      }
     } catch { /* ignore */ }
   }
 
@@ -2200,8 +2212,9 @@ export const predictGame = async (params: {
     const awayPitcherFactor = 1 + (rawAwayPF - 1) * parkCompression;
 
     // ── Expected run ratio → base win probability (75% of final) ────────────────
-    const homeRunExp      = homeData.offensiveScore * parkFactor * awayPitcherFactor;
-    const awayRunExp      = awayData.offensiveScore * parkFactor * homePitcherFactor;
+    // Pitcher factors are higher for better pitchers, so they divide the opposing offense.
+    const homeRunExp      = homeData.offensiveScore * parkFactor / awayPitcherFactor;
+    const awayRunExp      = awayData.offensiveScore * parkFactor / homePitcherFactor;
     const runTotal        = homeRunExp + awayRunExp;
     const runModelProb    = runTotal > 0 ? homeRunExp / runTotal : 0.5;
     const runModelProbHFA = clamp(runModelProb * 0.95 + 0.05, 0.01, 0.99); // +5% HFA
