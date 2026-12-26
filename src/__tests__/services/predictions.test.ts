@@ -25,6 +25,7 @@ import {
   predictGame,
 } from '../../services/mlbApi';
 import { getPredictionRecords, savePredictionRecord } from '../../services/storage';
+import { toPredictionRecord } from '../../utils/predictionRecord';
 import { __clearApiCacheForTests } from '../../services/apiCache';
 import type { PredictionRecord } from '../../types';
 
@@ -106,12 +107,21 @@ describe('which predictions count', () => {
     return r.data;
   };
 
-  it('records only games that have not started', async () => {
+  it('records only games whose result is not known yet', async () => {
     expect((await predict([game(10, STATUS.preview)])).canRecord).toBe(true);
-    for (const status of [STATUS.live, STATUS.final, STATUS.postponed]) {
+    for (const status of [STATUS.final, STATUS.postponed]) {
       __clearApiCacheForTests();
       expect((await predict([game(10, status, 3, 1)])).canRecord).toBe(false);
     }
+  });
+
+  it('records the pre-game forecast for a game in progress', async () => {
+    const inning = { currentInning: 8, isTopInning: true, teams: { home: { runs: 0 }, away: { runs: 9 } } };
+    const p = await predict([game(10, STATUS.live, 0, 9, inning)]);
+    const saved = toPredictionRecord(10, p);
+    expect(p.homeWinProbability).toBeLessThan(0.2);
+    expect(saved.homeWinProbability).toBe(p.liveGameState!.preGameProbability);
+    expect(saved.predictedWinner).toBe('home');
   });
 
   it('does not record a prediction built on missing stats', async () => {

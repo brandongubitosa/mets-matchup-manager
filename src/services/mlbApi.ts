@@ -27,7 +27,7 @@ import {
   TeamBullpenStatus,
 } from '../types';
 import { BALLPARK_INFO, METS_TEAM_ID } from '../constants';
-import { isCalledOff, isGameInProgress, isScoreboardStarted, isStatusFinal } from '../utils/liveGame';
+import { isCalledOff, isGameFinal, isGameInProgress, isStatusFinal } from '../utils/liveGame';
 import { withCacheAndDedupe, invalidateCacheKey } from './apiCache';
 
 const BASE_URL = 'https://statsapi.mlb.com/api/v1';
@@ -2341,11 +2341,11 @@ export const predictGame = async (params: {
         : rawHomeStarterPF > rawAwayStarterPF ? 'home' : 'away';
 
     const missingData = homeData.missingData || awayData.missingData;
-    // Only a prediction made before first pitch, with its data intact, may count toward the record.
+    // A forecast counts toward the record only if the result isn't known yet and its data is intact.
     const scheduled = liveScoresResult.success
       ? liveScoresResult.data.find((g) => g.gamePk === gameId)
       : undefined;
-    const canRecord = !!scheduled && !isScoreboardStarted(scheduled) && !isCalledOff(scheduled.status) && !missingData;
+    const canRecord = !!scheduled && !isGameFinal(scheduled) && !isCalledOff(scheduled.status) && !missingData;
     const confidence = Math.abs(finalProb - 0.5) * 2;
 
     // ── Key factors ───────────────────────────────────────────────────────────

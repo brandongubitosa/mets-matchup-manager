@@ -54,16 +54,10 @@ export const useTodaysGame = (teamId: number): UseTodaysGameReturn => {
       invalidateTeamRosterCache(gameResult.data.opponent.id);
     }
 
-    // The schedule names the probable pitcher but not his throwing hand; the boxscore covers games
-    // where no probable was announced.
+    // Show the scheduled probable pitcher right away, then load his details: the schedule leaves out his
+    // throwing hand. With no probable announced, the boxscore names the starter.
     const probable = gameResult.data.probablePitcher;
-    const pitcherResult = probable
-      ? await getPlayerDetails(probable.id)
-      : await getOpposingPitcherForTeam(gameResult.data.gameId, teamId);
-    if (request !== latestRequest.current) return;
-    if (pitcherResult.success) {
-      setOpposingPitcher(pitcherResult.data);
-    } else if (probable) {
+    if (probable) {
       const [firstName, ...rest] = probable.fullName.split(' ');
       setOpposingPitcher({
         ...probable,
@@ -71,7 +65,14 @@ export const useTodaysGame = (teamId: number): UseTodaysGameReturn => {
         lastName: rest.join(' '),
         position: { code: '1', name: 'Pitcher', type: 'Pitcher', abbreviation: 'P' },
       });
-    } else {
+    }
+    const pitcherResult = probable
+      ? await getPlayerDetails(probable.id)
+      : await getOpposingPitcherForTeam(gameResult.data.gameId, teamId);
+    if (request !== latestRequest.current) return;
+    if (pitcherResult.success) {
+      setOpposingPitcher(pitcherResult.data);
+    } else if (!probable) {
       setOpposingPitcher(null);
     }
 

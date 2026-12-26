@@ -19,8 +19,9 @@ import {
   LiveGameState,
   TeamBullpenStatus,
 } from '../types';
-import { predictGame, getLiveScores, mlbToday, getTeamBullpenFatigue, getGameWeather, GameWeather, getUmpireStats, UmpireStats } from '../services/mlbApi';
+import { predictGame, getLiveScores, getTeamBullpenFatigue, getGameWeather, GameWeather, getUmpireStats, UmpireStats } from '../services/mlbApi';
 import { savePredictionRecord } from '../services/storage';
+import { toPredictionRecord } from '../utils/predictionRecord';
 
 type Props = {
   navigation: GamePredictionScreenNavigationProp;
@@ -381,26 +382,11 @@ export const GamePredictionScreen: React.FC<Props> = ({ navigation, route }) => 
   const [umpire, setUmpire] = useState<UmpireStats | null>(null);
   const [umpireLoading, setUmpireLoading] = useState(true);
 
-  // Save once, and only a prediction made before first pitch (see canRecord).
+  // Storage keeps the first prediction saved for each game.
   useEffect(() => {
-    if (!prediction?.canRecord || !gameId) return;
-    savePredictionRecord({
-      gameId,
-      date: mlbToday(),
-      homeTeamId,
-      homeTeamName,
-      awayTeamId,
-      awayTeamName,
-      predictedWinner: prediction.predictedWinner,
-      homeWinProbability: prediction.homeWinProbability,
-      confidence: prediction.confidence,
-      actualWinner: null,
-      actualHomeScore: null,
-      actualAwayScore: null,
-      isCorrect: null,
-      savedAt: new Date().toISOString(),
-    });
-  }, [prediction, gameId, homeTeamId, homeTeamName, awayTeamId, awayTeamName]);
+    if (!prediction?.canRecord || prediction.isLive || !gameId) return;
+    savePredictionRecord(toPredictionRecord(gameId, prediction));
+  }, [prediction, gameId]);
 
   useEffect(() => {
     let cancelled = false;

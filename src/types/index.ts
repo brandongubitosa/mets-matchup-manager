@@ -266,7 +266,7 @@ export interface GamePredictionResult {
   parkFactor: number;
   /** Which side has the better starter, regardless of who is predicted to win. */
   starterEdge: 'home' | 'away' | null;
-  /** False once the game has started, was called off, or some stats failed to load. */
+  /** False once the game is over or called off, or if some stats failed to load. */
   canRecord: boolean;
   missingData: boolean;
 }
