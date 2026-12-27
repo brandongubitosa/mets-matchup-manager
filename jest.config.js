@@ -1,5 +1,6 @@
 module.exports = {
   preset: 'jest-expo',
+  cacheDirectory: '<rootDir>/.cache/jest',
   testMatch: ['**/__tests__/**/*.test.(ts|tsx)'],
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',

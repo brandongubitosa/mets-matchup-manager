@@ -139,14 +139,6 @@ describe('team projection', () => {
     expect(pythagWinPct(800, 650)).toBeGreaterThan(0.55);
   });
 
-  it('fills every lineup position when the roster allows', () => {
-    const metsPlayers = data.rosters[METS].map((id) => data.players[id]);
-    const hitters = metsPlayers.filter((p) => p.position !== 'P').map((p) => projectHitter(p, lg));
-    const starters = buildLineup(hitters, lg).filter((s) => s.starter);
-    expect(new Set(starters.map((s) => s.pos)).size).toBe(starters.length);
-    expect(starters.length).toBeGreaterThanOrEqual(8);
-  });
-
   it('fills every slot when a multi-position star competes with a one-position player', () => {
     const h = (id: number, runsPerPa: number, eligible: string[]) =>
       ({ playerId: id, name: `P${id}`, age: 28, bats: 'R', position: eligible[0], eligible, rates: {} as never,

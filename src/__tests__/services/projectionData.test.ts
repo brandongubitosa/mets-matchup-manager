@@ -131,6 +131,10 @@ describe('projection snapshot', () => {
     expect(seasonData.rosters[METS].filter((id) => seasonData.players[id]).length).toBeGreaterThan(30);
   });
 
+  it('has call-ups for every team', () => {
+    for (const t of seasonData.teams) expect(seasonData.callUps[t.id].length).toBeGreaterThan(0);
+  });
+
   it('has a full regular season schedule', () => {
     expect(seasonData.schedule.filter((g) => g.home === METS || g.away === METS)).toHaveLength(162);
     expect(seasonData.season).toBeGreaterThan(2025);
