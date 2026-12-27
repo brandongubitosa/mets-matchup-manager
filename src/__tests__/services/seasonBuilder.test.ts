@@ -46,6 +46,12 @@ describe('season builder candidates', () => {
     expect(deep).toBeDefined();
     expect(callUpCandidates(METS, {}, { query: deep.name }).some((c) => c.mlbId === deep.id)).toBe(true);
   });
+
+  it('stops listing a call-up once he is added', () => {
+    const [first] = callUpCandidates(METS, {});
+    const after = callUpCandidates(METS, acquire({}, first));
+    expect(after.some((c) => c.mlbId === first.mlbId)).toBe(false);
+  });
 });
 
 describe('roster moves', () => {
