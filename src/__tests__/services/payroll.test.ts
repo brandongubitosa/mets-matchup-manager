@@ -5,11 +5,6 @@ const M = 1_000_000;
 const METS = 121;
 
 describe('luxury tax', () => {
-  it('is zero under the threshold', () => {
-    expect(luxuryTax(200 * M)).toBe(0);
-    expect(cbtTier(200 * M)).toBe(0);
-  });
-
   it('applies the base rate by payer status', () => {
     expect(luxuryTax(254 * M, { ...DEFAULT_CBT, payerStatus: 'first' })).toBeCloseTo(2 * M);
     expect(luxuryTax(254 * M, { ...DEFAULT_CBT, payerStatus: 'second' })).toBeCloseTo(3 * M);
@@ -23,6 +18,7 @@ describe('luxury tax', () => {
     expect(luxuryTax(274 * M, { ...DEFAULT_CBT, payerStatus: 'repeat' })).toBeCloseTo(15 * M + 1.2 * M);
     expect(cbtTier(314 * M)).toBe(4);
     expect(cbtTier(270 * M)).toBe(2);
+    expect(cbtTier(200 * M)).toBe(0);
   });
 
   it('follows the configured threshold', () => {

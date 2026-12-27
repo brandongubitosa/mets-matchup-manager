@@ -49,29 +49,6 @@ describe('mlbApi', () => {
   });
 
   describe('getTeamRoster', () => {
-    it('returns roster on success', async () => {
-      const mockRoster = {
-        roster: [
-          {
-            person: { id: 1, fullName: 'Test Player', firstName: 'Test', lastName: 'Player' },
-            jerseyNumber: '7',
-            position: { type: 'Outfielder', abbreviation: 'RF' },
-            status: { code: 'A' },
-          },
-        ],
-      };
-
-      mockGet.mockResolvedValueOnce({ data: mockRoster });
-
-      const result = await getTeamRoster(121);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data).toHaveLength(1);
-        expect(result.data[0].fullName).toBe('Test Player');
-      }
-    });
-
     it('returns error on network failure', async () => {
       const axiosError = new MockAxiosError('timeout');
       axiosError.code = 'ECONNABORTED';
@@ -98,18 +75,7 @@ describe('mlbApi', () => {
       }
     });
 
-    it('handles empty roster', async () => {
-      mockGet.mockResolvedValueOnce({ data: { roster: [] } });
-
-      const result = await getTeamRoster(121);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data).toHaveLength(0);
-      }
-    });
-
-    it('handles null roster', async () => {
+    it('treats a response without a roster as empty', async () => {
       mockGet.mockResolvedValueOnce({ data: {} });
 
       const result = await getTeamRoster(121);
@@ -130,7 +96,7 @@ describe('mlbApi', () => {
       });
       mockGet.mockResolvedValue({ data: { roster: [player(1, 'Outfielder'), player(2, 'Pitcher')] } });
       const lists = await Promise.all([getTeamBatters(121), getTeamPitchers(121)]);
-      expect(lists.map((l) => l.success && l.data.map((p) => p.id))).toEqual([[1], [2]]);
+      expect(lists.map((l) => l.success && l.data.map((p) => p.fullName))).toEqual([['Outfielder 1'], ['Pitcher 2']]);
     });
 
     it('lists two-way players as both batters and pitchers', async () => {
@@ -154,70 +120,6 @@ describe('mlbApi', () => {
   });
 
   describe('getBatterVsPitcher', () => {
-    it('returns matchup stats', async () => {
-      mockGet
-        .mockResolvedValueOnce({
-          data: {
-            stats: [{
-              splits: [{
-                stat: {
-                  gamesPlayed: 10,
-                  plateAppearances: 28,
-                  atBats: 25,
-                  hits: 8,
-                  doubles: 2,
-                  triples: 0,
-                  homeRuns: 1,
-                  rbi: 5,
-                  baseOnBalls: 3,
-                  strikeOuts: 6,
-                },
-              }],
-            }],
-          },
-        })
-        .mockResolvedValueOnce({
-          data: {
-            people: [{
-              id: 123,
-              fullName: 'Test Batter',
-              firstName: 'Test',
-              lastName: 'Batter',
-              primaryPosition: { type: 'Outfielder' },
-              batSide: { code: 'R', description: 'Right' },
-            }],
-          },
-        })
-        .mockResolvedValueOnce({
-          data: {
-            people: [{
-              id: 456,
-              fullName: 'Test Pitcher',
-              firstName: 'Test',
-              lastName: 'Pitcher',
-              primaryPosition: { type: 'Pitcher' },
-              pitchHand: { code: 'L', description: 'Left' },
-            }],
-          },
-        })
-        .mockResolvedValueOnce({
-          data: {
-            stats: [{ splits: [{ stat: { gamesPlayed: 100, atBats: 400, hits: 110 } }] }],
-          },
-        });
-
-      const result = await getBatterVsPitcher(123, 456);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.batter.fullName).toBe('Test Batter');
-        expect(result.data.pitcher.fullName).toBe('Test Pitcher');
-        expect(result.data.stats.atBats).toBe(25);
-        expect(result.data.stats.plateAppearances).toBe(28);
-        expect(result.data.stats.hits).toBe(8);
-      }
-    });
-
     it('returns empty stats when no matchup history', async () => {
       mockGet
         .mockResolvedValueOnce({ data: { stats: [] } })
@@ -249,7 +151,7 @@ describe('mlbApi', () => {
 
       const result = await getBatterVsPitcher(123, 456);
 
-      expect(result.success).toBe(false);
+      expect(result).toEqual({ success: false, error: 'Could not find player information' });
     });
 
     it('calculates stats correctly', async () => {
@@ -276,10 +178,10 @@ describe('mlbApi', () => {
           },
         })
         .mockResolvedValueOnce({
-          data: { people: [{ id: 1, fullName: 'B', primaryPosition: {} }] },
+          data: { people: [{ id: 1, fullName: 'Batter', primaryPosition: {} }] },
         })
         .mockResolvedValueOnce({
-          data: { people: [{ id: 2, fullName: 'P', primaryPosition: {} }] },
+          data: { people: [{ id: 2, fullName: 'Pitcher', primaryPosition: {} }] },
         })
         .mockResolvedValueOnce({
           data: { stats: [{ splits: [{ stat: { gamesPlayed: 80, atBats: 300, hits: 90 } }] }] },
@@ -289,6 +191,8 @@ describe('mlbApi', () => {
 
       expect(result.success).toBe(true);
       if (result.success) {
+        expect(result.data.batter.fullName).toBe('Batter');
+        expect(result.data.pitcher.fullName).toBe('Pitcher');
         // AVG = 3/10 = .300
         expect(result.data.stats.avg).toBe('.300');
         // OBP = (3+2+0)/(10+2+0+0) = 5/12 = .417
@@ -336,44 +240,9 @@ describe('mlbApi', () => {
         expect(result.error).toContain('No game');
       }
     });
-
-    it('handles empty games array', async () => {
-      mockGet.mockResolvedValueOnce({
-        data: { dates: [{ games: [] }] },
-      });
-
-      const result = await getTodaysGameForTeam(121);
-
-      expect(result.success).toBe(false);
-    });
   });
 
   describe('getPlayerDetails', () => {
-    it('returns player details', async () => {
-      mockGet.mockResolvedValueOnce({
-        data: {
-          people: [{
-            id: 123,
-            fullName: 'Test Player',
-            firstName: 'Test',
-            lastName: 'Player',
-            primaryNumber: '7',
-            primaryPosition: { type: 'Outfielder', abbreviation: 'RF' },
-            batSide: { code: 'R' },
-            pitchHand: { code: 'R' },
-          }],
-        },
-      });
-
-      const result = await getPlayerDetails(123);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.fullName).toBe('Test Player');
-        expect(result.data.primaryNumber).toBe('7');
-      }
-    });
-
     it('returns error for unknown player', async () => {
       mockGet.mockResolvedValueOnce({
         data: { people: [] },

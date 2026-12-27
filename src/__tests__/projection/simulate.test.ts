@@ -112,7 +112,10 @@ describe('Mets schedule outlook', () => {
   });
 
   it('finds a toughest stretch and monthly split', () => {
-    expect(summary.toughestStretch).not.toBeNull();
+    const hard = games.map((g, i) => ({ ...g, winProb: i >= 50 && i < 70 ? 0.3 : 0.6 }));
+    expect(summarizeOutlook(hard).toughestStretch).toEqual({
+      from: games[50].date, to: games[69].date, expectedWinPct: expect.closeTo(0.3),
+    });
     expect(summary.months.reduce((s, m) => s + m.games, 0)).toBe(162);
   });
 });
