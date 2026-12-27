@@ -96,7 +96,10 @@ describe('mlbApi', () => {
       });
       mockGet.mockResolvedValue({ data: { roster: [player(1, 'Outfielder'), player(2, 'Pitcher')] } });
       const lists = await Promise.all([getTeamBatters(121), getTeamPitchers(121)]);
-      expect(lists.map((l) => l.success && l.data.map((p) => p.fullName))).toEqual([['Outfielder 1'], ['Pitcher 2']]);
+      expect(lists.map((l) => l.success && l.data.map((p) => [p.id, p.fullName]))).toEqual([
+        [[1, 'Outfielder 1']],
+        [[2, 'Pitcher 2']],
+      ]);
     });
 
     it('lists two-way players as both batters and pitchers', async () => {
