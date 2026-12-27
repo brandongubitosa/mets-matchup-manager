@@ -24,19 +24,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # Installed packages, reused until the lockfile changes.
+      # Installed packages, reused until package.json or the lockfile changes.
       - uses: actions/cache@v5
         id: modules
         with:
           path: node_modules
-          key: modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+          key: modules-${{ runner.os }}-node22-${{ hashFiles('package.json', 'package-lock.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
       # Compiler and Jest caches from the last run. Both check file contents, so stale entries are ignored.
       - uses: actions/cache@v5
         with:
           path: .cache
-          key: build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+          key: build-${{ runner.os }}-${{ hashFiles('package.json', 'package-lock.json') }}-${{ github.sha }}
+          restore-keys: build-${{ runner.os }}-${{ hashFiles('package.json', 'package-lock.json') }}-
       - run: npm run typecheck
       - run: npm test -- --ci

@@ -132,7 +132,7 @@ describe('projection snapshot', () => {
   });
 
   it('has call-ups for every team', () => {
-    for (const t of seasonData.teams) expect(seasonData.callUps[t.id].length).toBeGreaterThan(0);
+    for (const t of seasonData.teams) expect(seasonData.callUps[t.id].some((id) => seasonData.players[id])).toBe(true);
   });
 
   it('has a full regular season schedule', () => {
